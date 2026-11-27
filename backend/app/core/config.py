@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from typing import Any
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables or .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "development"
+    app_version: str = "0.1.0"
+    log_level: str = "INFO"
+
+    database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/staj_yardimcisi"
+
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+
+    admin_jwt_secret: str = "change_me_min_32_bytes_admin_jwt_secret"
+    admin_access_token_expire_minutes: int = 15
+    admin_refresh_token_expire_days: int = 7
+    admin_refresh_cookie_name: str = "staj_admin_refresh"
+    admin_refresh_cookie_secure: bool = False
+    admin_refresh_cookie_samesite: str = "lax"
+    admin_refresh_cookie_path: str = "/api/v1/admin/auth"
+
+    hmac_active_kid: str = "v1"
+    hmac_keys_json: str = '{"v1":"change_me_min_32_bytes_hmac_secret"}'
+    transcript_token_expire_minutes: int = 15
+    document_token_expire_minutes: int = 10
+
+    rate_limit_enabled: bool = True
+    rate_limit_requests_per_minute: int = 60
+    max_upload_bytes: int = 5_242_880
+    tmpfs_dir: str = "/tmp/staj_docs"
+
+    rag_llm_api_url: str = ""
+    rag_llm_api_key: str = ""
+    rag_llm_model: str = "gpt-4o-mini"
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return [str(item).strip() for item in value if str(item).strip()]
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if stripped.startswith("["):
+                parsed = json.loads(stripped)
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip() for item in stripped.split(",") if item.strip()]
+        raise ValueError("cors_origins must be a list or comma-separated string")
+
+    @property
+    def hmac_keys(self) -> dict[str, str]:
+        parsed = json.loads(self.hmac_keys_json)
+        if not isinstance(parsed, dict):
+            raise ValueError("HMAC_KEYS_JSON must decode to an object mapping kid -> secret")
+        return {str(k): str(v) for k, v in parsed.items()}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

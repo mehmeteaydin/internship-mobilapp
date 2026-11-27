@@ -1,7 +1,7 @@
 """Create rag_sources, rag_documents (pgvector), and rag_reindex_jobs tables.
 
 Revision ID: 20261127_01_rag
-Revises:
+Revises: 20261126_01_core
 Create Date: 2026-11-27 01:10:00
 """
 
@@ -12,8 +12,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "20261127_01_rag"
-down_revision = None
-branch_labels = ("rag_assistant",)
+down_revision = "20261126_01_core"
+branch_labels = None
 depends_on = None
 
 
