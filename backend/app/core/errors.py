@@ -115,7 +115,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         ]
         return build_error_response(
             request,
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
             code="VALIDATION_ERROR",
             message="İstek verisi doğrulanamadı.",
             details={"errors": sanitized_errors},

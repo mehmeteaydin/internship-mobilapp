@@ -20,6 +20,7 @@ from app.core.database import get_db  # noqa: E402
 from app.core.db_models import Base, RagBase  # noqa: E402
 from app.core.rate_limit import InMemoryRateLimiter  # noqa: E402
 from app.main import create_app  # noqa: E402
+from app.modules.rag_assistant.deps import get_rag_db  # noqa: E402
 
 
 @pytest_asyncio.fixture
@@ -59,6 +60,7 @@ def build_test_app(
             yield session
 
     app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_rag_db] = _override_get_db
     return app, limiter
 
 

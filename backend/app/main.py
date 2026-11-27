@@ -14,6 +14,7 @@ from app.core.database import check_db_health, get_db
 from app.core.errors import register_exception_handlers
 from app.core.logging import RequestIdMiddleware, configure_logging
 from app.core.rate_limit import InMemoryRateLimiter, RateLimitMiddleware
+from app.modules.admin_auth.router import router as admin_auth_router
 from app.modules.rag_assistant.models import RagReindexJob
 from app.modules.rag_assistant.router import router as rag_router
 
@@ -30,6 +31,7 @@ def create_app(
         title="Staj Yardımcısı API",
         version=effective_settings.app_version,
     )
+    app.state.settings = effective_settings
 
     limiter = rate_limiter or InMemoryRateLimiter(
         max_requests=effective_settings.rate_limit_requests_per_minute,
@@ -112,6 +114,7 @@ def create_app(
             content=payload,
         )
 
+    app.include_router(admin_auth_router)
     app.include_router(rag_router)
     return app
 
