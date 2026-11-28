@@ -131,6 +131,7 @@ __pycache__/
 *.egg-info/
 .env
 .env.local
+backend/storage/
 
 # Node / Admin Web
 node_modules/

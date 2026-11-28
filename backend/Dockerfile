@@ -19,7 +19,7 @@ COPY alembic ./alembic
 COPY app ./app
 
 RUN groupadd --system appuser && useradd --system --gid appuser --create-home appuser \
-    && mkdir -p /tmp/staj_docs && chown -R appuser:appuser /app /tmp/staj_docs
+    && mkdir -p /tmp/staj_docs /app/storage/templates && chown -R appuser:appuser /app /tmp/staj_docs /app/storage/templates
 
 USER appuser
 

@@ -22,6 +22,11 @@ DEFAULT_MAX_UPLOAD_BYTES = 5_242_880
 _DEFAULT_ALIASES: tuple[CourseAliasMatch, ...] = (
     CourseAliasMatch(
         course_type="ISG2",
+        course_code="YZ 310",
+        course_name_alias="Occupational Health and Safety-II",
+    ),
+    CourseAliasMatch(
+        course_type="ISG2",
         course_code="ISG302",
         course_name_alias="İş Sağlığı ve Güvenliği II",
     ),
@@ -39,6 +44,11 @@ _DEFAULT_ALIASES: tuple[CourseAliasMatch, ...] = (
         course_type="ISG2",
         course_code="OHS302",
         course_name_alias="Occupational Health and Safety 2",
+    ),
+    CourseAliasMatch(
+        course_type="ISG1",
+        course_code="YZ 108",
+        course_name_alias="Occupational Health and Safety-I",
     ),
     CourseAliasMatch(
         course_type="ISG1",
@@ -63,24 +73,51 @@ _DEFAULT_ALIASES: tuple[CourseAliasMatch, ...] = (
 )
 
 _CLASS_YEAR_PATTERNS = (
-    re.compile(r"(?:sinifi|sinif|class(?:\s+year)?)\s*[:\-]?\s*([1-8])\b"),
+    re.compile(r"(?:sinifi|sinif)(?:\s*/\s*donemi)?\s*[:\-]?\s*([1-8])\.?\b"),
     re.compile(r"\b([1-8])\s*\.\s*sinif\b"),
+    re.compile(r"(?:year\s*\(\s*grade\s*\)|class(?:\s+year)?)\s*[:\-]?\s*([1-8])\b"),
+    re.compile(r"\b([1-8])(?:st|nd|rd|th)\s+grade\b"),
 )
 _SEMESTER_NUM_RE = re.compile(r"\b([1-9]|1[0-6])\s*\.\s*(?:yariyil|donem|semester)\b")
-_CLASS_TERM_RE = re.compile(r"\b([1-8])\s*\.\s*(?:sinif|yil)\s+(guz|bahar|fall|spring)\b")
+_CLASS_TERM_RE = re.compile(r"\b([1-8])\s*\.\s*(?:sinif|yil|year)\s+(guz|bahar|fall|spring)\b")
 _ACADEMIC_YEAR_TERM_RE = re.compile(
     r"\b(20\d{2})\s*[-/]\s*(20\d{2})\s+(?:egitim\s+ogretim\s+yili\s+)?(guz|bahar|yaz|fall|spring|summer)\b"
 )
 _ACADEMIC_YEAR_ONLY_RE = re.compile(r"\b(20\d{2})\s*[-/]\s*(20\d{2})\b")
 
-_GRADE_TOKEN_RE = re.compile(
-    r"(?:^|[\s|/\(\[])(AA|BA|BB|CB|CC|DC|DD|FD|FF|DZ|GR|MU|G)(?=$|[\s|/\)\],;])"
+_EXPLICIT_LETTER_GRADE_RE = re.compile(
+    r"(?:^|[\s|/\(\[])(AA|BA|BB|CB|CC|DC|DD|FD|FF|DZ|GR|MU|ET)(?=$|[\s|/\)\],;])"
 )
+_PASS_G_RE = re.compile(r"(?:^|[\s|/\(\[])(G)(?=$|[\s|/\)\],;])")
 _IN_PROGRESS_RE = re.compile(r"\b(devam\s+ediyor|in[_\s]?progress|suruyor)\b")
+_TRAILING_ESD_G_RE = re.compile(r"\b(?:esd|e[sş]d)\s+g\b", re.IGNORECASE)
+_LEADING_COURSE_CODE_RE = re.compile(r"^([A-Z0-9*]{2,16}(?:_[A-Z0-9]{2,12}|\s+\d{2,4})?)\b")
+_LEADING_DIGITS_RE = re.compile(r"^(\d{3,8})\b")
+
+_BOILERPLATE_SUBSTRINGS = (
+    "bu donem ders almamistir",
+    "did not take courses",
+    "donem not ortalamasi",
+    "genel not ortalamasi",
+    "donem ortalamasi",
+    "semester grade point average",
+    "cumulative gpa",
+    "dno:",
+    "gno:",
+    "(gpa)",
+    "not dokum belgesi",
+    "belge dogrulama",
+    "barkod",
+    "erciyes university",
+    "ders kodu",
+    "course code",
+    "hazirlik dersi",
+    "preparation course",
+)
 
 
 def _fold_tr(text: str) -> str:
-    """Fold Turkish diacritics and whitespace to lowercase ASCII for resilient matching."""
+    """Fold Turkish diacritics and whitespace to lowercase ASCII while keeping hyphens."""
     folded = (
         text.replace("İ", "i")
         .replace("I", "i")
@@ -100,8 +137,16 @@ def _fold_tr(text: str) -> str:
     return re.sub(r"\s+", " ", folded).strip()
 
 
+def _fold_name(text: str) -> str:
+    """Normalize punctuation/hyphens into spaces for resilient course name comparison."""
+    folded = _fold_tr(text)
+    normalized = re.sub(r"[-–—_/:,.;()]+", " ", folded)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
 def _normalize_code(code: str) -> str:
-    return re.sub(r"[\s\-_]+", "", code.strip().upper())
+    folded = _fold_tr(code).upper()
+    return re.sub(r"[\s\-_]+", "", folded)
 
 
 def _detect_source_format(folded_full_text: str) -> TranscriptSourceFormat:
@@ -112,7 +157,15 @@ def _detect_source_format(folded_full_text: str) -> TranscriptSourceFormat:
         return "E_DEVLET"
     if any(
         marker in folded_full_text
-        for marker in ("ogrenci bilgi sistemi", "obs", "not dokum", "transkript")
+        for marker in (
+            "ogrenci bilgi sistemi",
+            "obisis",
+            "obs",
+            "bd.erciyes.edu.tr",
+            "not dokum",
+            "transkript",
+            "transcript",
+        )
     ):
         return "OBS"
     return "UNKNOWN"
@@ -122,6 +175,135 @@ def _map_term_word(word: str) -> CourseTerm:
     if word in ("guz", "fall"):
         return "FALL"
     return "SPRING"
+
+
+def _has_term_header(text: str) -> bool:
+    folded = _fold_tr(text)
+    return bool(
+        _SEMESTER_NUM_RE.search(folded)
+        or _CLASS_TERM_RE.search(folded)
+        or _ACADEMIC_YEAR_TERM_RE.search(folded)
+    )
+
+
+def _group_words_into_rows(
+    words: list[tuple[object, ...]],
+    *,
+    y_tolerance: float = 3.0,
+) -> list[tuple[float, list[tuple[object, ...]]]]:
+    if not words:
+        return []
+    sorted_words = sorted(words, key=lambda w: (round(float(w[1]), 1), float(w[0])))
+    rows: list[tuple[float, list[tuple[object, ...]]]] = []
+    current_y = float(sorted_words[0][1])
+    current_row: list[tuple[object, ...]] = [sorted_words[0]]
+
+    for word in sorted_words[1:]:
+        wy = float(word[1])
+        if abs(wy - current_y) <= y_tolerance:
+            current_row.append(word)
+        else:
+            current_row.sort(key=lambda w: float(w[0]))
+            rows.append((current_y, current_row))
+            current_y = wy
+            current_row = [word]
+
+    current_row.sort(key=lambda w: float(w[0]))
+    rows.append((current_y, current_row))
+    return rows
+
+
+def _extract_structured_lines(doc: pymupdf.Document) -> tuple[list[str], str]:
+    """Extract reading-order lines supporting both single-column e-Devlet and 2-column OBISIS PDFs."""
+    raw_lines: list[str] = []
+    full_text_parts: list[str] = []
+
+    for page in doc:
+        page_text = page.get_text("text")
+        full_text_parts.append(page_text)
+
+        words = page.get_text("words")
+        if not words:
+            raw_lines.extend(line.strip() for line in page_text.splitlines() if line.strip())
+            continue
+
+        split_x = float(page.rect.width) * 0.50
+        all_rows = _group_words_into_rows(words)
+
+        split_y: float | None = None
+        for row_y, row_words in all_rows:
+            left_txt = " ".join(str(w[4]) for w in row_words if float(w[0]) < split_x)
+            right_txt = " ".join(str(w[4]) for w in row_words if float(w[0]) >= split_x)
+            if left_txt and right_txt and _has_term_header(left_txt) and _has_term_header(right_txt):
+                split_y = row_y
+                break
+
+        if split_y is None:
+            for _, row_words in all_rows:
+                joined = " ".join(str(w[4]) for w in row_words).strip()
+                if joined:
+                    raw_lines.append(joined)
+            continue
+
+        for row_y, row_words in all_rows:
+            if row_y < split_y - 2.0:
+                joined = " ".join(str(w[4]) for w in row_words).strip()
+                if joined:
+                    raw_lines.append(joined)
+
+        body_words = [w for w in words if float(w[1]) >= split_y - 2.0]
+        left_words = [w for w in body_words if float(w[0]) < split_x]
+        right_words = [w for w in body_words if float(w[0]) >= split_x]
+
+        for col_words in (left_words, right_words):
+            for _, row_words in _group_words_into_rows(col_words):
+                joined = " ".join(str(w[4]) for w in row_words).strip()
+                if joined:
+                    raw_lines.append(joined)
+
+    return raw_lines, "\n".join(full_text_parts)
+
+
+def _compute_bachelor_year_baseline(folded_lines: list[str]) -> tuple[int | None, set[int]]:
+    """Identify preparation-only academic calendar years and earliest bachelor calendar year."""
+    all_years: set[int] = set()
+    year_stats: dict[int, list[bool]] = {}
+    active_cal_year: int | None = None
+
+    for line in folded_lines:
+        acad_term = _ACADEMIC_YEAR_TERM_RE.search(line)
+        if acad_term is not None:
+            active_cal_year = int(acad_term.group(1))
+            all_years.add(active_cal_year)
+            year_stats.setdefault(active_cal_year, [False, False])
+            continue
+
+        year_only = _ACADEMIC_YEAR_ONLY_RE.search(line)
+        if year_only is not None and active_cal_year is None:
+            all_years.add(int(year_only.group(1)))
+
+        if active_cal_year is None:
+            continue
+
+        if any(bp in line for bp in _BOILERPLATE_SUBSTRINGS):
+            continue
+        if line.startswith("(") and line.endswith(")"):
+            continue
+
+        if "hazirlik" in line or "preparation" in line:
+            year_stats[active_cal_year][0] = True
+            continue
+
+        if _extract_grade(line, line) is not None:
+            year_stats[active_cal_year][1] = True
+
+    prep_years = {yr for yr, (has_prep, has_non_prep) in year_stats.items() if has_prep and not has_non_prep}
+    bachelor_years = sorted(yr for yr in all_years if yr not in prep_years)
+    if bachelor_years:
+        return bachelor_years[0], prep_years
+    if all_years:
+        return min(all_years), set()
+    return None, set()
 
 
 @dataclass(slots=True)
@@ -165,11 +347,11 @@ def _build_match_rules(
             target = isg2_codes if entry.course_type == "ISG2" else isg1_codes
             target.append((norm_code, entry.course_code.strip().upper()))
 
-        folded_name = _fold_tr(entry.course_name_alias)
-        if folded_name and (entry.course_type, folded_name) not in seen_names:
-            seen_names.add((entry.course_type, folded_name))
+        norm_name = _fold_name(entry.course_name_alias)
+        if norm_name and (entry.course_type, norm_name) not in seen_names:
+            seen_names.add((entry.course_type, norm_name))
             target_names = isg2_names if entry.course_type == "ISG2" else isg1_names
-            target_names.append((folded_name, entry.course_name_alias.strip()))
+            target_names.append((norm_name, entry.course_name_alias.strip()))
 
     # Sort longer names first so "ii" / "2" always evaluates before "i" / "1".
     isg2_names.sort(key=lambda item: -len(item[0]))
@@ -184,9 +366,14 @@ def _match_line_course(
     isg1_codes: list[tuple[str, str]],
     isg2_names: list[tuple[str, str]],
     isg1_names: list[tuple[str, str]],
-) -> tuple[CourseType, str | None, str | None, bool, int] | None:
-    """Match a line against ISG2 first, then ISG1; returns (type, code, name, by_code, tail_idx)."""
-    upper_line = raw_line.upper()
+) -> tuple[CourseType, str | None, str | None, bool, str, str] | None:
+    """Match a line against ISG2 first, then ISG1.
+
+    Returns (type, code, name, by_code, tail_text, matched_norm_name).
+    """
+    upper_folded = _fold_tr(raw_line).upper()
+    compact_upper = re.sub(r"(\b[A-Z]{2,5})\s+(\d{2,4}\b)", r"\1\2", upper_folded)
+    name_folded = _fold_name(raw_line)
 
     for course_type, code_pairs, name_pairs in (
         ("ISG2", isg2_codes, isg2_names),
@@ -194,25 +381,35 @@ def _match_line_course(
     ):
         for norm_code, display_code in code_pairs:
             pattern = re.compile(rf"(?<![A-Z0-9]){re.escape(norm_code)}(?![A-Z0-9])")
-            compact_upper = re.sub(r"(\b[A-Z]{2,5})\s+(\d{2,4}\b)", r"\1\2", upper_line)
             match = pattern.search(compact_upper)
             if match is not None:
                 matched_name: str | None = None
-                for folded_name, display_name in name_pairs:
-                    if folded_name in folded_line:
+                matched_norm = ""
+                for candidate_norm, display_name in name_pairs:
+                    if candidate_norm in name_folded:
                         matched_name = display_name
+                        matched_norm = candidate_norm
                         break
-                return course_type, display_code, matched_name, True, match.end()
+                tail_text = compact_upper[match.end() :]
+                return course_type, display_code, matched_name, True, tail_text, matched_norm
 
-        for folded_name, display_name in name_pairs:
+        for candidate_norm, display_name in name_pairs:
             # Ensure Roman "i" does not match inside "ii".
-            escaped = re.escape(folded_name)
-            if folded_name.endswith(" i"):
+            escaped = re.escape(candidate_norm)
+            if candidate_norm.endswith(" i"):
                 escaped = escaped + r"(?!i)"
             name_re = re.compile(rf"(?<![a-z0-9]){escaped}(?![a-z0-9])")
-            m_name = name_re.search(folded_line)
+            m_name = name_re.search(name_folded)
             if m_name is not None:
-                return course_type, None, display_name, False, m_name.end()
+                inferred_code: str | None = None
+                prefix_raw = raw_line.strip()
+                m_code = _LEADING_COURSE_CODE_RE.match(prefix_raw)
+                if m_code is not None and not prefix_raw.startswith("("):
+                    candidate_code = m_code.group(1).lstrip("*")
+                    if any(ch.isdigit() for ch in candidate_code):
+                        inferred_code = candidate_code
+                tail_text = name_folded[m_name.end() :]
+                return course_type, inferred_code, display_name, False, tail_text, candidate_norm
 
     return None
 
@@ -220,9 +417,15 @@ def _match_line_course(
 def _extract_grade(tail_raw: str, tail_folded: str) -> str | None:
     if _IN_PROGRESS_RE.search(tail_folded):
         return "IN_PROGRESS"
-    matches = _GRADE_TOKEN_RE.findall(tail_raw.upper())
-    if matches:
-        return matches[-1]
+
+    cleaned = _TRAILING_ESD_G_RE.sub(" ", tail_folded)
+    letter_matches = _EXPLICIT_LETTER_GRADE_RE.findall(cleaned.upper())
+    if letter_matches:
+        return letter_matches[-1]
+
+    pass_g_matches = _PASS_G_RE.findall(cleaned.upper())
+    if pass_g_matches:
+        return pass_g_matches[-1]
     return None
 
 
@@ -325,7 +528,7 @@ def parse_transcript_pdf(
 
     try:
         with pymupdf.open(stream=io.BytesIO(pdf_bytes), filetype="pdf") as doc:
-            pages_text = [page.get_text("text") for page in doc]
+            raw_lines, full_text = _extract_structured_lines(doc)
     except Exception as exc:  # noqa: BLE001
         raise ApiError(
             status_code=415,
@@ -333,7 +536,6 @@ def parse_transcript_pdf(
             message="PDF dosyası okunamadı veya bozuk.",
         ) from exc
 
-    full_text = "\n".join(pages_text)
     if len(re.sub(r"\s+", "", full_text)) < 20:
         raise ApiError(
             status_code=415,
@@ -344,16 +546,11 @@ def parse_transcript_pdf(
             ),
         )
 
-    folded_full = _fold_tr(full_text)
+    folded_lines = [_fold_tr(line) for line in raw_lines]
+    folded_full = _fold_tr(" ".join(raw_lines) + "\n" + full_text)
     source_format = _detect_source_format(folded_full)
 
-    raw_lines = [line.strip() for line in full_text.splitlines() if line.strip()]
-    folded_lines = [_fold_tr(line) for line in raw_lines]
-
-    # Pass 1: discover earliest calendar academic year to normalize year indices (1, 2, ...).
-    calendar_start_years = [int(m.group(1)) for line in folded_lines for m in [_ACADEMIC_YEAR_ONLY_RE.search(line)] if m]
-    min_calendar_year = min(calendar_start_years) if calendar_start_years else None
-
+    min_calendar_year, prep_years = _compute_bachelor_year_baseline(folded_lines)
     isg2_codes, isg1_codes, isg2_names, isg1_names = _build_match_rules(aliases)
 
     current_year_index: int | None = None
@@ -382,10 +579,24 @@ def parse_transcript_pdf(
             observed_max_year = max(observed_max_year or 1, current_year_index)
         elif acad_term_match is not None and min_calendar_year is not None:
             start_yr = int(acad_term_match.group(1))
-            current_year_index = max(1, min(10, start_yr - min_calendar_year + 1))
-            current_term = _map_term_word(acad_term_match.group(3))
-            current_term_label = raw_line
-            observed_max_year = max(observed_max_year or 1, current_year_index)
+            clean_label = re.split(r"\s+(?:Dersin Statüsü|\(Course Status\))", raw_line, maxsplit=1)[0].strip()
+            if start_yr in prep_years:
+                current_year_index = None
+                current_term = None
+                current_term_label = clean_label
+            else:
+                new_year = max(1, min(10, start_yr - min_calendar_year + 1))
+                new_term = _map_term_word(acad_term_match.group(3))
+                if not (
+                    raw_line.lstrip().startswith("(")
+                    and current_year_index == new_year
+                    and current_term == new_term
+                    and current_term_label
+                ):
+                    current_term_label = clean_label
+                current_year_index = new_year
+                current_term = new_term
+                observed_max_year = max(observed_max_year or 1, current_year_index)
 
         matched = _match_line_course(
             raw_line,
@@ -398,10 +609,24 @@ def parse_transcript_pdf(
         if matched is None:
             continue
 
-        course_type, display_code, display_name, by_code, tail_pos = matched
-        tail_raw = raw_line[tail_pos:] if by_code else raw_line
+        course_type, display_code, display_name, by_code, tail_raw, _ = matched
         tail_folded = _fold_tr(tail_raw)
         grade = _extract_grade(tail_raw, tail_folded)
+
+        target_list = isg2_occurrences if course_type == "ISG2" else isg1_occurrences
+        # Skip bilingual parenthesized sub-rows directly below an already parsed course row (e.g. "10018 (OCCUPATIONAL ...)").
+        if (
+            grade is None
+            and "(" in raw_line
+            and target_list
+            and (idx - target_list[-1].sequence_order) <= 2
+            and target_list[-1].term == current_term
+            and target_list[-1].year_index == current_year_index
+        ):
+            sub_digits = _LEADING_DIGITS_RE.match(raw_line.strip())
+            if sub_digits and target_list[-1].course_code and "_" in target_list[-1].course_code:
+                target_list[-1].course_code = f"{target_list[-1].course_code}/{sub_digits.group(1)}"
+            continue
 
         # Look ahead 1 line if grade sits in a wrapped PDF table cell.
         if grade is None and idx + 1 < len(raw_lines):
@@ -428,10 +653,7 @@ def parse_transcript_pdf(
             matched_by_code=by_code,
             sequence_order=idx,
         )
-        if course_type == "ISG2":
-            isg2_occurrences.append(occ)
-        else:
-            isg1_occurrences.append(occ)
+        target_list.append(occ)
 
     class_year: int | None = None
     class_year_confidence: ConfidenceLevel = "LOW"

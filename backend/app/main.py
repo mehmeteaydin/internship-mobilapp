@@ -14,7 +14,9 @@ from app.core.database import check_db_health, get_db
 from app.core.errors import register_exception_handlers
 from app.core.logging import RequestIdMiddleware, configure_logging
 from app.core.rate_limit import InMemoryRateLimiter, RateLimitMiddleware
+from app.modules.academic_calendar.router import router as calendar_router
 from app.modules.admin_auth.router import router as admin_auth_router
+from app.modules.doc_generator.router import router as doc_generator_router
 from app.modules.rag_assistant.models import RagReindexJob
 from app.modules.rag_assistant.router import router as rag_router
 from app.modules.rules_engine.router import router as rules_router
@@ -52,8 +54,8 @@ def create_app(
         allow_origins=effective_settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Document-Authorization"],
+        expose_headers=["X-Request-ID", "Content-Disposition"],
     )
     app.add_middleware(RequestIdMiddleware)
 
@@ -119,6 +121,8 @@ def create_app(
     app.include_router(admin_auth_router)
     app.include_router(rules_router)
     app.include_router(transcript_router)
+    app.include_router(calendar_router)
+    app.include_router(doc_generator_router)
     app.include_router(rag_router)
     return app
 

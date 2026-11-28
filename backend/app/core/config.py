@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -23,7 +23,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/staj_yardimcisi"
 
-    cors_origins: list[str] = Field(
+    cors_origins: Annotated[list[str], NoDecode] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
     )
 
@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     rate_limit_requests_per_minute: int = 60
     max_upload_bytes: int = 5_242_880
     tmpfs_dir: str = "/tmp/staj_docs"
+    templates_storage_dir: str = "storage/templates"
+    libreoffice_timeout_seconds: int = 30
 
     rag_llm_api_url: str = ""
     rag_llm_api_key: str = ""
