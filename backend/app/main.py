@@ -17,6 +17,7 @@ from app.core.rate_limit import InMemoryRateLimiter, RateLimitMiddleware
 from app.modules.admin_auth.router import router as admin_auth_router
 from app.modules.rag_assistant.models import RagReindexJob
 from app.modules.rag_assistant.router import router as rag_router
+from app.modules.rules_engine.router import router as rules_router
 
 
 def create_app(
@@ -115,6 +116,7 @@ def create_app(
         )
 
     app.include_router(admin_auth_router)
+    app.include_router(rules_router)
     app.include_router(rag_router)
     return app
 

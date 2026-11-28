@@ -244,6 +244,25 @@ class RuleSetRecordResponse(BaseModel):
     config_json: RuleConfigV31
 
 
+class MatrixPeriodSummary(BaseModel):
+    period_id: str
+    status: EligibilityStatus
+    max_count_info: int
+    reason: str
+    overridden_by: str | None = None
+
+
+class StandardMatrixRow(BaseModel):
+    profile_id: str
+    profile_label: str
+    overall_status: EligibilityStatus
+    periods: list[MatrixPeriodSummary]
+
+
+class ActiveRuleSetResponse(RuleSetRecordResponse):
+    standard_matrix: list[StandardMatrixRow]
+
+
 class RuleSetCreateRequest(BaseModel):
     source_id: str | None = None
     version_tag: str = Field(min_length=2, max_length=64)
