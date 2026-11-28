@@ -31,6 +31,7 @@ from app.modules.admin_auth.bootstrap import ensure_admin_user  # noqa: E402
 from app.modules.admin_auth.models import AuditLog  # noqa: E402
 from app.modules.doc_generator.renderer import extract_docx_placeholders  # noqa: E402
 from app.modules.rag_assistant.deps import get_rag_db  # noqa: E402
+from tests.doc_generator.test_renderer_unit import _make_synthetic_erciyes_control_pdf  # noqa: E402
 
 OFFICIAL_DOCX_PATH = REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx"
 TEST_HMAC_KEYS = {"v1": "doc-gen-api-test-hmac-secret-32-bytes!"}
@@ -571,3 +572,106 @@ async def test_multi_template_key_coexistence_with_erciyes_forms(doc_api_env) ->
     rendered_text = "\n".join(p.text for p in Document(io.BytesIO(gen_ctrl.content)).paragraphs)
     assert "☑ Onceki var: Ornek Yazilim A.S. (20)" in rendered_text
     assert "☐ Onceki yok" in rendered_text
+
+
+@pytest.mark.asyncio
+async def test_native_pdf_overlay_upload_activate_and_generate_control_form(doc_api_env) -> None:
+    ac, auth_headers, _, _, tmpfs_dir = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    pdf_tpl = _make_synthetic_erciyes_control_pdf()
+
+    # Uploading a PDF under the default template_key must still be rejected as 415
+    rejected = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Yanlis Anahtar", "version": "1.0.0"},
+        files={"file": ("kontrol.pdf", pdf_tpl, "application/pdf")},
+    )
+    assert rejected.status_code == 415
+    assert rejected.json()["code"] == "INVALID_DOCX_TEMPLATE"
+
+    # Uploading the official control PDF under erciyes_control_form succeeds
+    up = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={
+            "template_key": "erciyes_control_form",
+            "name": "Erciyes Orijinal Kontrol Formu (PDF)",
+            "version": "2.0.0",
+        },
+        files={"file": ("staj_basvuru_kontrol_formu.pdf", pdf_tpl, "application/pdf")},
+    )
+    assert up.status_code == 201
+    tpl_id = up.json()["id"]
+
+    act = await ac.patch(f"/api/v1/admin/templates/{tpl_id}/activate", headers=auth_headers)
+    assert act.status_code == 200
+    assert act.json()["is_active"] is True
+
+    dl = await ac.get(f"/api/v1/admin/templates/{tpl_id}/download", headers=auth_headers)
+    assert dl.status_code == 200
+    assert dl.headers["content-type"] == "application/pdf"
+    assert dl.content == pdf_tpl
+
+    token = issue_document_authorization_token(
+        analysis_hash="pdfctrl",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y2_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+
+    # Requesting DOCX for a native PDF template returns 422 TEMPLATE_FORMAT_UNSUPPORTED
+    docx_err = await ac.post(
+        "/api/v1/documents/generate",
+        json={
+            "document_authorization_token": token,
+            "period_id": "Y2_SUM",
+            "template_key": "erciyes_control_form",
+            "output_format": "docx",
+            "student_name": "Deniz Arslan",
+            "student_no": "1030510999",
+        },
+    )
+    assert docx_err.status_code == 422
+    assert docx_err.json()["code"] == "TEMPLATE_FORMAT_UNSUPPORTED"
+
+    # Requesting PDF renders checkbox fills & fields strictly in RAM
+    pdf_ok = await ac.post(
+        "/api/v1/documents/generate",
+        json={
+            "document_authorization_token": token,
+            "period_id": "Y2_SUM",
+            "template_key": "erciyes_control_form",
+            "output_format": "pdf",
+            "student_name": "Deniz Arslan",
+            "student_no": "1030510999",
+            "application_date": "2027-06-15",
+            "has_previous_internship": False,
+            "checklist_docs_completed": True,
+            "checklist_company_agreement": True,
+            "checklist_engineer_present": True,
+        },
+    )
+    assert pdf_ok.status_code == 200
+    assert pdf_ok.headers["content-type"] == "application/pdf"
+    assert pdf_ok.headers["cache-control"] == "no-store"
+    assert "staj_kontrol_formu_Y2_SUM.pdf" in pdf_ok.headers["content-disposition"]
+    assert not tmpfs_dir.exists() or list(tmpfs_dir.iterdir()) == []
+
+    pdoc = pymupdf.open(stream=pdf_ok.content, filetype="pdf")
+    try:
+        out_text = pdoc[0].get_text("text")
+        dark_boxes = [
+            d
+            for d in pdoc[0].get_drawings()
+            if d.get("fill") is not None and all(abs(c - 0.12) < 0.02 for c in d["fill"])
+        ]
+    finally:
+        pdoc.close()
+
+    assert len(dark_boxes) == 4  # no_prev=True + 3 required checklist boxes
+    assert "Deniz Arslan" in out_text
+    assert "1030510999" in out_text
+    assert "15.06.2027" in out_text

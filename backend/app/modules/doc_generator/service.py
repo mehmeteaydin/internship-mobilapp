@@ -18,10 +18,13 @@ from app.core.hmac_tokens import verify_document_authorization_token
 from app.modules.admin_auth.audit import write_audit_log
 from app.modules.doc_generator.models import DocumentTemplate
 from app.modules.doc_generator.renderer import (
+    ERCIYES_CONTROL_FORM_KEY,
     compute_sha256_prefixed,
     convert_docx_bytes_to_pdf_tmpfs,
     extract_docx_placeholders,
     render_docx_bytes,
+    render_erciyes_control_pdf_bytes,
+    validate_erciyes_control_pdf_template,
     validate_template_placeholders,
 )
 from app.modules.doc_generator.schemas import DocumentGenerateRequest
@@ -123,15 +126,22 @@ class DocumentGeneratorService:
                 message="template_key, name ve version alanları boş olamaz.",
             )
 
-        if filename and not filename.lower().endswith(".docx"):
-            raise ApiError(
-                status_code=415,
-                code="INVALID_DOCX_TEMPLATE",
-                message="Yalnızca .docx uzantılı şablon dosyaları yüklenebilir.",
-            )
-
-        placeholders = extract_docx_placeholders(content)
-        validate_template_placeholders(placeholders, template_key=clean_key)
+        is_pdf_template = False
+        if clean_key == ERCIYES_CONTROL_FORM_KEY and (
+            (filename and filename.lower().endswith(".pdf"))
+            or content.lstrip().startswith(b"%PDF-")
+        ):
+            is_pdf_template = True
+            placeholders = validate_erciyes_control_pdf_template(content)
+        else:
+            if filename and not filename.lower().endswith(".docx"):
+                raise ApiError(
+                    status_code=415,
+                    code="INVALID_DOCX_TEMPLATE",
+                    message="Yalnızca .docx uzantılı şablon dosyaları yüklenebilir.",
+                )
+            placeholders = extract_docx_placeholders(content)
+            validate_template_placeholders(placeholders, template_key=clean_key)
 
         existing_stmt = select(DocumentTemplate).where(
             DocumentTemplate.template_key == clean_key,
@@ -147,10 +157,11 @@ class DocumentGeneratorService:
         checksum = compute_sha256_prefixed(content)
         base_dir = self._storage_base_dir()
         base_dir.mkdir(parents=True, exist_ok=True)
+        ext = "pdf" if is_pdf_template else "docx"
         safe_filename = (
             f"{_sanitize_filename_part(clean_key)}_"
             f"{_sanitize_filename_part(clean_version)}_"
-            f"{uuid.uuid4().hex[:8]}.docx"
+            f"{uuid.uuid4().hex[:8]}.{ext}"
         )
         target_path = self._resolve_template_path(safe_filename)
         target_path.write_bytes(content)
@@ -200,14 +211,21 @@ class DocumentGeneratorService:
 
         return template
 
-    async def download_template(self, template_id: str) -> tuple[DocumentTemplate, bytes, str]:
+    async def download_template(self, template_id: str) -> tuple[DocumentTemplate, bytes, str, str]:
         template = await self.get_template_or_404(template_id)
         data = self._read_verified_template_bytes(template)
+        is_pdf = template.file_path.lower().endswith(".pdf")
+        ext = "pdf" if is_pdf else "docx"
+        media_type = (
+            "application/pdf"
+            if is_pdf
+            else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
         safe_name = (
             f"{_sanitize_filename_part(template.template_key)}_"
-            f"{_sanitize_filename_part(template.version)}.docx"
+            f"{_sanitize_filename_part(template.version)}.{ext}"
         )
-        return template, data, safe_name
+        return template, data, safe_name, media_type
 
     async def activate_template(
         self,
@@ -224,8 +242,11 @@ class DocumentGeneratorService:
             )
 
         data = self._read_verified_template_bytes(template)
-        placeholders = extract_docx_placeholders(data)
-        validate_template_placeholders(placeholders, template_key=template.template_key)
+        if template.file_path.lower().endswith(".pdf"):
+            placeholders = validate_erciyes_control_pdf_template(data)
+        else:
+            placeholders = extract_docx_placeholders(data)
+            validate_template_placeholders(placeholders, template_key=template.template_key)
 
         siblings_stmt = select(DocumentTemplate).where(
             DocumentTemplate.template_key == template.template_key,
@@ -399,14 +420,36 @@ class DocumentGeneratorService:
             "checklist_same_company_approval_box": box_same_co,
         }
 
-        docx_bytes = render_docx_bytes(template_bytes, values)
         safe_period = _sanitize_filename_part(payload.period_id)
         if payload.template_key == "erciyes_mandatory_internship_form":
             file_stem = f"zorunlu_staj_formu_{safe_period}"
-        elif payload.template_key == "erciyes_control_form":
+        elif payload.template_key == ERCIYES_CONTROL_FORM_KEY:
             file_stem = f"staj_kontrol_formu_{safe_period}"
         else:
             file_stem = f"staj_basvuru_{safe_period}"
+
+        if active_template.file_path.lower().endswith(".pdf"):
+            if payload.output_format != "pdf":
+                raise ApiError(
+                    status_code=422,
+                    code="TEMPLATE_FORMAT_UNSUPPORTED",
+                    message="Bu resmî şablon yalnızca PDF çıktısı desteklemektedir.",
+                )
+            pdf_bytes = render_erciyes_control_pdf_bytes(
+                template_bytes,
+                values,
+                flags={
+                    "has_previous_internship": payload.has_previous_internship,
+                    "checklist_docs_completed": payload.checklist_docs_completed,
+                    "checklist_company_agreement": payload.checklist_company_agreement,
+                    "checklist_engineer_present": payload.checklist_engineer_present,
+                    "checklist_rejected_resubmission": payload.checklist_rejected_resubmission,
+                    "checklist_same_company_approval": payload.checklist_same_company_approval,
+                },
+            )
+            return pdf_bytes, "application/pdf", f"{file_stem}.pdf"
+
+        docx_bytes = render_docx_bytes(template_bytes, values)
 
         if payload.output_format == "pdf":
             pdf_bytes = await asyncio.to_thread(

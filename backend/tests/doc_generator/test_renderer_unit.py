@@ -25,6 +25,8 @@ from app.modules.doc_generator.renderer import (  # noqa: E402
     convert_docx_bytes_to_pdf_tmpfs,
     extract_docx_placeholders,
     render_docx_bytes,
+    render_erciyes_control_pdf_bytes,
+    validate_erciyes_control_pdf_template,
     validate_template_placeholders,
 )
 
@@ -264,3 +266,88 @@ def test_textbox_placeholders_extracted_and_rendered_for_erciyes_forms(tmp_path:
     )
     ctrl_found = extract_docx_placeholders(ctrl_docx)
     validate_template_placeholders(ctrl_found, template_key=ERCIYES_CONTROL_FORM_KEY)
+
+
+def _make_synthetic_erciyes_control_pdf() -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page(width=595.3, height=841.9)
+    page.insert_text((180, 100), "STAJ BASVURU KONTROL FORMU", fontsize=14, fontname="helv")
+    for y in (196.3, 240.3, 408.7, 449.4, 487.7, 525.5, 558.7):
+        x = 71.2 if y < 300 else 76.2
+        page.draw_rect(
+            pymupdf.Rect(x, y, x + 18.4, y + 17.0),
+            color=(0, 0, 0),
+            fill=(1, 1, 1),
+            width=0.8,
+            radius=0.18,
+        )
+    page.insert_text((76, 289), "Staj yeri: ........................................", fontsize=12)
+    page.insert_text((76, 317), "Kabul gun sayisi: ...............................", fontsize=12)
+    page.insert_text((317, 289), "Staj yeri: ........................................", fontsize=12)
+    page.insert_text((317, 317), "Kabul gun sayisi: ...............................", fontsize=12)
+    page.insert_text((331, 662), "Tarih:", fontsize=12)
+    page.insert_text((331, 682), "Imza:", fontsize=12)
+    page.insert_text((331, 702), "Ogrenci no:", fontsize=12)
+    page.insert_text((331, 722), "Isim Soyisim:", fontsize=12)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_erciyes_control_pdf_overlay_validates_and_fills_boxes_in_ram() -> None:
+    tpl_pdf = _make_synthetic_erciyes_control_pdf()
+    placeholders = validate_erciyes_control_pdf_template(tpl_pdf)
+    assert "student_name" in placeholders
+    assert "checklist_docs_box" in placeholders
+
+    with pytest.raises(ApiError) as bad_pdf_exc:
+        validate_erciyes_control_pdf_template(b"not-a-pdf")
+    assert bad_pdf_exc.value.status_code == 415
+    assert bad_pdf_exc.value.code == "INVALID_PDF_TEMPLATE"
+
+    empty_doc = pymupdf.open()
+    empty_doc.new_page()
+    wrong_pdf = empty_doc.tobytes()
+    empty_doc.close()
+    with pytest.raises(ApiError) as wrong_exc:
+        validate_erciyes_control_pdf_template(wrong_pdf)
+    assert wrong_exc.value.status_code == 422
+    assert wrong_exc.value.code == "TEMPLATE_PLACEHOLDERS_INVALID"
+
+    rendered = render_erciyes_control_pdf_bytes(
+        tpl_pdf,
+        {
+            "student_name": "Çağla Şimşek",
+            "student_no": "1030510888",
+            "application_date": "2027-06-15",
+            "prev_internship_1_company": "Bilişim A.Ş.",
+            "prev_internship_1_days": "20",
+        },
+        flags={
+            "has_previous_internship": True,
+            "checklist_docs_completed": True,
+            "checklist_company_agreement": True,
+            "checklist_engineer_present": True,
+            "checklist_rejected_resubmission": False,
+            "checklist_same_company_approval": False,
+        },
+    )
+    assert rendered.startswith(b"%PDF-")
+
+    out_doc = pymupdf.open(stream=rendered, filetype="pdf")
+    try:
+        out_page = out_doc[0]
+        text = out_page.get_text("text")
+        dark_fills = [
+            d
+            for d in out_page.get_drawings()
+            if d.get("fill") is not None and all(abs(c - 0.12) < 0.02 for c in d["fill"])
+        ]
+    finally:
+        out_doc.close()
+
+    assert len(dark_fills) == 4  # has_previous=True (1) + first 3 checklist boxes (3)
+    assert "15.06.2027" in text
+    assert "1030510888" in text
+    assert "Çağla Şimşek" in text
+    assert "Bilişim A.Ş." in text

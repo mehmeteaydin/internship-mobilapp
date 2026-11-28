@@ -106,10 +106,10 @@ async def download_template(
     _: AdminUser = Depends(get_current_admin),
 ) -> Response:
     service = DocumentGeneratorService(db, settings)
-    _, data, filename = await service.download_template(template_id)
+    _, data, filename, media_type = await service.download_template(template_id)
     return Response(
         content=data,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        media_type=media_type,
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
             "Cache-Control": "no-store",

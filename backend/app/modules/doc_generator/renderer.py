@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import html as html_lib
 import io
 import os
 import re
@@ -8,9 +9,11 @@ import shutil
 import subprocess
 import uuid
 from collections.abc import Iterator
+from datetime import date as DateType
 from pathlib import Path
 from zipfile import BadZipFile
 
+import pymupdf
 from docx import Document
 from docx.document import Document as DocxDocument
 from docx.opc.exceptions import PackageNotFoundError
@@ -375,3 +378,304 @@ def convert_docx_bytes_to_pdf_tmpfs(
         return pdf_bytes
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+_SERIF_FONT_CANDIDATES: tuple[str, ...] = (
+    "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation2/LiberationSerif-Regular.ttf",
+    "/usr/share/fonts/TTF/DejaVuSerif.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+)
+
+
+def _fold_pdf_label(text: str) -> str:
+    return (
+        text.replace("İ", "i")
+        .replace("I", "i")
+        .replace("ı", "i")
+        .replace("Ş", "s")
+        .replace("ş", "s")
+        .replace("Ğ", "g")
+        .replace("ğ", "g")
+        .replace("Ü", "u")
+        .replace("ü", "u")
+        .replace("Ö", "o")
+        .replace("ö", "o")
+        .replace("Ç", "c")
+        .replace("ç", "c")
+        .lower()
+    )
+
+
+def _resolve_serif_font_path() -> str | None:
+    for candidate in _SERIF_FONT_CANDIDATES:
+        if Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def _find_control_form_checkbox_rects(page: pymupdf.Page) -> list[pymupdf.Rect]:
+    """Detect the 7 square checkbox rectangles ordered top-to-bottom on the control form."""
+    rects: list[pymupdf.Rect] = []
+    seen_keys: set[tuple[int, int]] = set()
+    for drawing in page.get_drawings():
+        rect = drawing.get("rect")
+        if rect is None:
+            continue
+        if 14.0 <= rect.width <= 24.0 and 14.0 <= rect.height <= 24.0:
+            key = (round(rect.x0 * 2), round(rect.y0 * 2))
+            if key not in seen_keys:
+                seen_keys.add(key)
+                rects.append(rect)
+    rects.sort(key=lambda r: (round(r.y0, 1), round(r.x0, 1)))
+    return rects
+
+
+def validate_erciyes_control_pdf_template(pdf_bytes: bytes) -> list[str]:
+    """Validate that an uploaded PDF is a fillable Erciyes Staj Başvuru Kontrol Formu."""
+    if not pdf_bytes or not pdf_bytes.lstrip().startswith(b"%PDF-"):
+        raise ApiError(
+            status_code=415,
+            code="INVALID_PDF_TEMPLATE",
+            message="Geçerli bir .pdf şablon dosyası yüklenmelidir.",
+        )
+
+    try:
+        doc = pymupdf.open(stream=io.BytesIO(pdf_bytes), filetype="pdf")
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError(
+            status_code=415,
+            code="INVALID_PDF_TEMPLATE",
+            message="Yüklenen PDF şablonu açılamadı veya bozuk.",
+        ) from exc
+
+    try:
+        if len(doc) < 1:
+            raise ApiError(
+                status_code=422,
+                code="TEMPLATE_PLACEHOLDERS_INVALID",
+                message="PDF şablonunda en az bir sayfa bulunmalıdır.",
+            )
+        page = doc[0]
+        folded_text = re.sub(r"\s+", " ", _fold_pdf_label(page.get_text("text")))
+        boxes = _find_control_form_checkbox_rects(page)
+        if "staj basvuru kontrol formu" not in folded_text or len(boxes) < 7:
+            raise ApiError(
+                status_code=422,
+                code="TEMPLATE_PLACEHOLDERS_INVALID",
+                message=(
+                    "Yüklenen PDF dosyası beklenen Erciyes Staj Başvuru Kontrol Formu "
+                    "yapısına (7 onay kutucuğu ve başlık) uymuyor."
+                ),
+                details={"detected_checkbox_count": len(boxes)},
+            )
+    finally:
+        doc.close()
+
+    return sorted(ERCIYES_CONTROL_REQUIRED_PLACEHOLDERS | ERCIYES_CONTROL_OPTIONAL_PLACEHOLDERS)
+
+
+def _format_tr_date(raw_date: str) -> str:
+    text = raw_date.strip()
+    if not text:
+        return ""
+    try:
+        parsed = DateType.fromisoformat(text)
+        return parsed.strftime("%d.%m.%Y")
+    except ValueError:
+        return text
+
+
+def _draw_overlay_text(
+    page: pymupdf.Page,
+    *,
+    rect_x0: float,
+    baseline_y: float,
+    max_width: float,
+    text: str,
+    fontname: str | None,
+    font_obj: pymupdf.Font | None,
+    base_size: float = 11.0,
+) -> None:
+    if not text:
+        return
+    fontsize = base_size
+    if fontname and font_obj is not None:
+        while fontsize > 7.5 and font_obj.text_length(text, fontsize=fontsize) > max_width:
+            fontsize -= 0.5
+        page.insert_text((rect_x0, baseline_y), text, fontsize=fontsize, fontname=fontname, color=(0, 0, 0))
+    else:
+        top = baseline_y - base_size - 2.0
+        box = pymupdf.Rect(rect_x0, top, rect_x0 + max_width, baseline_y + 6.0)
+        escaped = html_lib.escape(text)
+        page.insert_htmlbox(
+            box,
+            f"<span style='font-family:serif;font-size:{fontsize}pt;color:#000000'>{escaped}</span>",
+        )
+
+
+def render_erciyes_control_pdf_bytes(
+    template_pdf_bytes: bytes,
+    values: dict[str, str],
+    *,
+    flags: dict[str, bool],
+) -> bytes:
+    """Fill checkbox interiors and form fields onto the original control PDF strictly in RAM."""
+    if not template_pdf_bytes or not template_pdf_bytes.lstrip().startswith(b"%PDF-"):
+        raise ApiError(
+            status_code=500,
+            code="TEMPLATE_INTEGRITY_ERROR",
+            message="Aktif kontrol formu PDF şablonu okunamadı.",
+        )
+
+    doc = pymupdf.open(stream=io.BytesIO(template_pdf_bytes), filetype="pdf")
+    try:
+        page = doc[0]
+        boxes = _find_control_form_checkbox_rects(page)
+        if len(boxes) < 7:
+            raise ApiError(
+                status_code=500,
+                code="TEMPLATE_INTEGRITY_ERROR",
+                message="Kontrol formu onay kutucukları bulunamadı.",
+            )
+
+        font_path = _resolve_serif_font_path()
+        fontname: str | None = None
+        font_obj: pymupdf.Font | None = None
+        if font_path is not None:
+            page.insert_font(fontname="er_serif", fontfile=font_path)
+            fontname = "er_serif"
+            font_obj = pymupdf.Font(fontfile=font_path)
+
+        ordered_flags = (
+            not flags.get("has_previous_internship", False),
+            bool(flags.get("has_previous_internship", False)),
+            bool(flags.get("checklist_docs_completed", True)),
+            bool(flags.get("checklist_company_agreement", True)),
+            bool(flags.get("checklist_engineer_present", True)),
+            bool(flags.get("checklist_rejected_resubmission", False)),
+            bool(flags.get("checklist_same_company_approval", False)),
+        )
+        for box_rect, checked in zip(boxes[:7], ordered_flags):
+            if not checked:
+                continue
+            inner = pymupdf.Rect(
+                box_rect.x0 + 2.6,
+                box_rect.y0 + 2.6,
+                box_rect.x1 - 2.6,
+                box_rect.y1 - 2.6,
+            )
+            page.draw_rect(
+                inner,
+                color=(0.12, 0.12, 0.12),
+                fill=(0.12, 0.12, 0.12),
+                width=0.4,
+                radius=0.18,
+            )
+
+        # Previous internship 1 & 2 text overlays over dotted lines (when provided)
+        staj_yeri_hits = sorted(page.search_for("Staj yeri:"), key=lambda r: r.x0)
+        kabul_gun_hits = sorted(page.search_for("Kabul gün sayısı:"), key=lambda r: r.x0)
+
+        prev1_company = values.get("prev_internship_1_company", "").strip()
+        prev1_days = values.get("prev_internship_1_days", "").strip()
+        prev2_company = values.get("prev_internship_2_company", "").strip()
+        prev2_days = values.get("prev_internship_2_days", "").strip()
+
+        def _fill_dotted_slot(
+            hits: list[pymupdf.Rect],
+            idx: int,
+            fallback_rect: pymupdf.Rect,
+            text_val: str,
+            right_limit: float,
+            max_width: float,
+        ) -> None:
+            if not text_val:
+                return
+            if idx < len(hits):
+                lbl = hits[idx]
+                cover = pymupdf.Rect(lbl.x1 + 1.5, lbl.y0 + 0.5, right_limit, lbl.y1 + 0.5)
+                start_x = lbl.x1 + 3.5
+                base_y = lbl.y1 - 2.4
+            else:
+                cover = fallback_rect
+                start_x = fallback_rect.x0 + 2.0
+                base_y = fallback_rect.y1 - 3.5
+            page.draw_rect(cover, color=None, fill=(1, 1, 1), overlay=True)
+            _draw_overlay_text(
+                page,
+                rect_x0=start_x,
+                baseline_y=base_y,
+                max_width=max_width,
+                text=text_val,
+                fontname=fontname,
+                font_obj=font_obj,
+                base_size=10.5,
+            )
+
+        _fill_dotted_slot(
+            staj_yeri_hits,
+            0,
+            pymupdf.Rect(123.0, 277.0, 307.0, 292.0),
+            prev1_company,
+            307.0,
+            180.0,
+        )
+        _fill_dotted_slot(
+            kabul_gun_hits,
+            0,
+            pymupdf.Rect(166.0, 304.5, 303.0, 319.5),
+            prev1_days,
+            303.0,
+            132.0,
+        )
+        _fill_dotted_slot(
+            staj_yeri_hits,
+            1,
+            pymupdf.Rect(364.0, 277.0, 548.0, 292.0),
+            prev2_company,
+            548.0,
+            180.0,
+        )
+        _fill_dotted_slot(
+            kabul_gun_hits,
+            1,
+            pymupdf.Rect(407.0, 304.5, 544.0, 319.5),
+            prev2_days,
+            544.0,
+            132.0,
+        )
+
+        # Bottom-right student signature block (leave "İmza:" blank for wet signature)
+        formatted_date = _format_tr_date(values.get("application_date", ""))
+        bottom_fields = (
+            ("Tarih:", formatted_date, 368.0, 662.0),
+            ("Öğrenci no:", values.get("student_no", "").strip(), 395.0, 701.5),
+            ("İsim Soyisim:", values.get("student_name", "").strip(), 405.0, 721.5),
+        )
+        for label, field_val, fb_x, fb_y in bottom_fields:
+            if not field_val:
+                continue
+            hits = page.search_for(label)
+            if hits:
+                lbl = hits[-1]
+                x0 = lbl.x1 + 5.0
+                base_y = lbl.y1 - 2.4
+            else:
+                x0 = fb_x
+                base_y = fb_y
+            _draw_overlay_text(
+                page,
+                rect_x0=x0,
+                baseline_y=base_y,
+                max_width=565.0 - x0,
+                text=field_val,
+                fontname=fontname,
+                font_obj=font_obj,
+                base_size=11.5,
+            )
+
+        return doc.tobytes(deflate=True)
+    finally:
+        doc.close()
