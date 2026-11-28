@@ -285,6 +285,7 @@ async def test_calculate_dates_endpoint_uses_db_holidays_period_window_and_rule_
             "target_work_days": 20,
             "workday_mode": 6,
             "period_id": "Y2_SUM",
+            "application_date": "2027-06-11",
         },
     )
     assert calc1.status_code == 200
@@ -293,6 +294,20 @@ async def test_calculate_dates_endpoint_uses_db_holidays_period_window_and_rule_
     assert b1["saturday_counted"] is False
     assert b1["outside_official_window"] is False
     assert len(b1["excluded_holidays"]) == 1
+
+    # Late application (< 10 days before start) triggers non-blocking advance warning
+    calc_late = await ac.post(
+        "/api/v1/documents/calculate-dates",
+        json={
+            "start_date": "2027-06-21",
+            "target_work_days": 20,
+            "workday_mode": 5,
+            "period_id": "Y2_SUM",
+            "application_date": "2027-06-16",
+        },
+    )
+    assert calc_late.status_code == 200
+    assert any("en az 10 gün" in w for w in calc_late.json()["warnings"])
 
     # 2) Publish new rule version enabling Saturday workdays -> 6-day mode ends Tuesday 2027-07-13
     d2 = await ac.post(

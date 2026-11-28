@@ -109,6 +109,7 @@ class CalculateDatesRequest(BaseModel):
     target_work_days: int = Field(default=20, ge=1, le=120)
     workday_mode: WorkdayMode = 5
     period_id: str | None = Field(default=None, max_length=64)
+    application_date: DateType | None = None
 
 
 class CalculateDatesResponse(BaseModel):

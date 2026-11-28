@@ -396,6 +396,7 @@ class AcademicCalendarService:
             count_half_day_public_holidays_as_full_workday=count_half_day_as_full,
             holidays=holidays,
             period_window=period_window,
+            reference_date=payload.application_date or date.today(),
         )
         if extra_warnings:
             result = result.model_copy(

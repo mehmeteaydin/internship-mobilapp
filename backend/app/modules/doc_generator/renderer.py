@@ -14,12 +14,15 @@ from zipfile import BadZipFile
 from docx import Document
 from docx.document import Document as DocxDocument
 from docx.opc.exceptions import PackageNotFoundError
+from docx.oxml.ns import qn
 from docx.table import Table, _Cell
 from docx.text.paragraph import Paragraph
 
 from app.core.errors import ApiError
 
 DEFAULT_TEMPLATE_KEY = "internship_application_form"
+ERCIYES_MANDATORY_FORM_KEY = "erciyes_mandatory_internship_form"
+ERCIYES_CONTROL_FORM_KEY = "erciyes_control_form"
 
 REQUIRED_PLACEHOLDERS: frozenset[str] = frozenset(
     {
@@ -54,7 +57,67 @@ OPTIONAL_PLACEHOLDERS: frozenset[str] = frozenset(
     }
 )
 
-ALLOWED_PLACEHOLDERS: frozenset[str] = REQUIRED_PLACEHOLDERS | OPTIONAL_PLACEHOLDERS
+ERCIYES_MANDATORY_REQUIRED_PLACEHOLDERS: frozenset[str] = frozenset(
+    {
+        "student_name",
+        "student_no",
+        "academic_year",
+        "email",
+        "phone",
+        "address",
+        "work_days",
+        "company_name",
+        "company_address",
+        "company_activity_area",
+        "company_phone",
+        "company_email",
+        "start_date",
+        "end_date",
+        "weekly_work_days",
+        "supervisor_name",
+        "supervisor_title",
+        "supervisor_email",
+        "supervisor_phone",
+    }
+)
+
+ERCIYES_CONTROL_REQUIRED_PLACEHOLDERS: frozenset[str] = frozenset(
+    {
+        "student_name",
+        "student_no",
+        "application_date",
+        "has_previous_internship_no_box",
+        "has_previous_internship_yes_box",
+        "checklist_docs_box",
+        "checklist_company_agreement_box",
+        "checklist_engineer_box",
+    }
+)
+
+ERCIYES_CONTROL_OPTIONAL_PLACEHOLDERS: frozenset[str] = frozenset(
+    {
+        "prev_internship_1_company",
+        "prev_internship_1_days",
+        "prev_internship_2_company",
+        "prev_internship_2_days",
+        "checklist_rejected_resubmission_box",
+        "checklist_same_company_approval_box",
+    }
+)
+
+TEMPLATE_REQUIRED_PLACEHOLDERS: dict[str, frozenset[str]] = {
+    DEFAULT_TEMPLATE_KEY: REQUIRED_PLACEHOLDERS,
+    ERCIYES_MANDATORY_FORM_KEY: ERCIYES_MANDATORY_REQUIRED_PLACEHOLDERS,
+    ERCIYES_CONTROL_FORM_KEY: ERCIYES_CONTROL_REQUIRED_PLACEHOLDERS,
+}
+
+ALLOWED_PLACEHOLDERS: frozenset[str] = (
+    REQUIRED_PLACEHOLDERS
+    | OPTIONAL_PLACEHOLDERS
+    | ERCIYES_MANDATORY_REQUIRED_PLACEHOLDERS
+    | ERCIYES_CONTROL_REQUIRED_PLACEHOLDERS
+    | ERCIYES_CONTROL_OPTIONAL_PLACEHOLDERS
+)
 
 PLACEHOLDER_PATTERN = re.compile(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}")
 
@@ -109,6 +172,23 @@ def _iter_table_paragraphs(
                     )
 
 
+def _iter_textbox_paragraphs(
+    root_element: object,
+    parent: object,
+    *,
+    seen_paragraphs: set[object],
+) -> Iterator[Paragraph]:
+    """Yield paragraphs inside Word TextBoxes (w:txbxContent, both Choice and Fallback)."""
+    iter_fn = getattr(root_element, "iter", None)
+    if iter_fn is None:
+        return
+    for txbx in iter_fn(qn("w:txbxContent")):
+        for p_el in txbx.iter(qn("w:p")):
+            if p_el not in seen_paragraphs:
+                seen_paragraphs.add(p_el)
+                yield Paragraph(p_el, parent)
+
+
 def _iter_all_paragraphs(doc: DocxDocument) -> Iterator[Paragraph]:
     seen_paragraphs: set[object] = set()
     seen_cells: set[object] = set()
@@ -125,6 +205,12 @@ def _iter_all_paragraphs(doc: DocxDocument) -> Iterator[Paragraph]:
         seen_paragraphs=seen_paragraphs,
     )
 
+    yield from _iter_textbox_paragraphs(
+        doc.element.body,
+        doc,
+        seen_paragraphs=seen_paragraphs,
+    )
+
     for section in doc.sections:
         containers = (
             section.header,
@@ -135,7 +221,8 @@ def _iter_all_paragraphs(doc: DocxDocument) -> Iterator[Paragraph]:
             section.even_page_footer,
         )
         for container in containers:
-            if getattr(container, "_element", None) is None:
+            container_el = getattr(container, "_element", None)
+            if container_el is None:
                 continue
             for paragraph in container.paragraphs:
                 p_el = paragraph._p
@@ -148,10 +235,15 @@ def _iter_all_paragraphs(doc: DocxDocument) -> Iterator[Paragraph]:
                     seen_cells=seen_cells,
                     seen_paragraphs=seen_paragraphs,
                 )
+            yield from _iter_textbox_paragraphs(
+                container_el,
+                container,
+                seen_paragraphs=seen_paragraphs,
+            )
 
 
 def extract_docx_placeholders(docx_bytes: bytes) -> list[str]:
-    """Scan body paragraphs, nested tables, headers, and footers for {{placeholder}} tags."""
+    """Scan body paragraphs, nested tables, textboxes, headers, and footers for {{placeholder}} tags."""
     doc = _open_docx(docx_bytes)
     found: set[str] = set()
     for paragraph in _iter_all_paragraphs(doc):
@@ -164,8 +256,9 @@ def validate_template_placeholders(found: list[str], *, template_key: str) -> No
     """Validate that required placeholders exist and no unknown placeholders are present."""
     found_set = set(found)
     unknown = sorted(found_set - ALLOWED_PLACEHOLDERS)
-    if template_key == DEFAULT_TEMPLATE_KEY:
-        missing = sorted(REQUIRED_PLACEHOLDERS - found_set)
+    required = TEMPLATE_REQUIRED_PLACEHOLDERS.get(template_key)
+    if required is not None:
+        missing = sorted(required - found_set)
     else:
         missing = [] if found_set else ["<at_least_one_placeholder>"]
 

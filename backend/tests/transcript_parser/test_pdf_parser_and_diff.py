@@ -29,6 +29,17 @@ def _make_digital_pdf(lines: list[str]) -> bytes:
     return data
 
 
+def _make_positioned_pdf(rows: list[tuple[float, float, str]]) -> bytes:
+    """Create a synthetic coordinate-positioned PDF (A4) replicating 2-column / tabular layouts."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    for x, y, text in rows:
+        page.insert_text((x, y), text, fontsize=8, fontname="helv")
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 def _make_scanned_image_only_pdf() -> bytes:
     """Create a PDF with graphical shapes only and zero text layer."""
     doc = pymupdf.open()
@@ -222,3 +233,115 @@ def test_compute_snapshot_diff_detects_eligibility_changes_and_ignores_metadata(
         "isg2.passed_term",
         "only_internship_remaining",
     ]
+
+
+def test_parse_two_column_obisis_tr_layout_extracts_yz108_and_yz310_without_column_bleed() -> None:
+    pdf_bytes = _make_positioned_pdf(
+        [
+            (18, 40, "ERCIYES UNIVERSITESI NOT DOKUM BELGESI"),
+            (18, 60, "Sinifi : 3"),
+            (310, 60, "https://bd.erciyes.edu.tr"),
+            (18, 110, "1. Yil Guz Donemi"),
+            (308, 110, "1. Yil Bahar Donemi"),
+            (18, 130, "AI 115 INKLAP TARIHI I Z TR 2 0 2 FF Kaldi"),
+            (308, 130, "YZ 108 OCCUPATIONAL HEALTH AND SAFETY-I Z EN 2 0 2 BA Gecti"),
+            (18, 220, "3. Yil Guz Donemi"),
+            (308, 220, "3. Yil Bahar Donemi"),
+            (18, 240, "YZ 309 COMPUTER ARCHITECTURE Z EN 3 0 5 AA Gecti"),
+            (308, 240, "YZ 310 OCCUPATIONAL HEALTH AND SAFETY-II Z EN 2 0 2 CB Gecti"),
+        ]
+    )
+    parsed = parse_transcript_pdf(pdf_bytes)
+    assert parsed.source_format == "OBS"
+    assert parsed.snapshot.current_class_year == 3
+    assert parsed.snapshot.class_year_confidence == "HIGH"
+
+    assert parsed.snapshot.isg1.detected is True
+    assert parsed.snapshot.isg1.course_code == "YZ 108"
+    assert parsed.snapshot.isg1.grade == "BA"
+    assert parsed.snapshot.isg1.passed_academic_year_index == 1
+    assert parsed.snapshot.isg1.passed_term == "SPRING"
+    assert parsed.snapshot.isg1.confidence == "HIGH"
+    assert parsed.snapshot.isg1.retake_detected is False
+
+    assert parsed.snapshot.isg2.detected is True
+    assert parsed.snapshot.isg2.course_code == "YZ 310"
+    assert parsed.snapshot.isg2.grade == "CB"
+    assert parsed.snapshot.isg2.passed_academic_year_index == 3
+    assert parsed.snapshot.isg2.passed_term == "SPRING"
+    assert parsed.snapshot.isg2.confidence == "HIGH"
+    assert parsed.snapshot.isg2.retake_detected is False
+
+
+def test_parse_two_column_obisis_eng_layout_and_et_exemption_grade() -> None:
+    from app.modules.rules_engine.evaluator import classify_grade
+
+    assert classify_grade("ET") == "EXEMPT_REVIEW"
+
+    pdf_bytes = _make_positioned_pdf(
+        [
+            (18, 40, "ERCIYES UNIVERSITY TRANSCRIPT"),
+            (225, 65, "Year (Grade) : 4"),
+            (310, 80, "https://bd.erciyes.edu.tr"),
+            (18, 120, "1. Year Fall"),
+            (308, 120, "1. Year Spring"),
+            (308, 140, "YZ 108 OCCUPATIONAL HEALTH AND SAFETY-I R EN 2 0 2 ET Exempt"),
+            (18, 240, "3. Year Fall"),
+            (308, 240, "3. Year Spring"),
+            (308, 260, "YZ 310 OCCUPATIONAL HEALTH AND SAFETY-II R EN 2 0 2 CB Passed"),
+        ]
+    )
+    parsed = parse_transcript_pdf(pdf_bytes)
+    assert parsed.source_format == "OBS"
+    assert parsed.snapshot.current_class_year == 4
+    assert parsed.snapshot.class_year_confidence == "HIGH"
+    assert parsed.snapshot.isg1.detected is True
+    assert parsed.snapshot.isg1.grade == "ET"
+    assert parsed.snapshot.isg1.confidence == "MEDIUM"
+    assert parsed.snapshot.isg1.passed_academic_year_index == 1
+    assert parsed.snapshot.isg1.passed_term == "SPRING"
+    assert parsed.snapshot.isg2.detected is True
+    assert parsed.snapshot.isg2.grade == "CB"
+    assert parsed.snapshot.isg2.passed_academic_year_index == 3
+
+
+def test_parse_edevlet_with_prep_year_bilingual_subrow_and_esd_g_marker() -> None:
+    pdf_bytes = _make_digital_pdf(
+        [
+            "NOT DOKUM BELGESI (TRANSCRIPT) — https://www.turkiye.gov.tr/belge-dogrulama",
+            "Sinifi / Donemi :3. Sinif / 6 Donem",
+            "2022-2023 Guz Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+            "(2022-2023 Fall Term) (Course Status) (Language) (ECTS) (Grade) (Points) (Comment)",
+            "*YBDHAZIRLI INGILIZCE - HAZIRLIK Z Ing. 0 0 30 30 - HAZ G",
+            "K (ENGLISH - PREPARATION)",
+            "DNO: 0 GNO: 0 DSD: Basarili",
+            "2022-2023 Bahar Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+            "*YBDHAZIRLI INGILIZCE - HAZIRLIK Z Ing. 0 0 30 30 - HAZ G",
+            "K (ENGLISH - PREPARATION)",
+            "DNO: 0 GNO: 0 DSD: Basarili",
+            "2023-2024 Bahar Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+            "(2023-2024 Spring Term) (Course Status) (Language) (ECTS) (Grade) (Points) (Comment)",
+            "103151_10315 OCCUPATIONAL HEALTH AND SAFETY-I Z Ing. 2 0 2 2 BA 269.5 ESD G",
+            "10018 (OCCUPATIONAL HEALTH AND SAFETY-I)",
+            "DNO: 3.10 GNO: 3.10",
+            "2025-2026 Bahar Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+            "103151_10315 OCCUPATIONAL HEALTH AND SAFETY-II Z Ing. 2 0 2 2 FF 0 ESD G",
+            "10039 (OCCUPATIONAL HEALTH AND SAFETY-II)",
+        ]
+    )
+    parsed = parse_transcript_pdf(pdf_bytes)
+    assert parsed.source_format == "E_DEVLET"
+    assert parsed.snapshot.current_class_year == 3
+    assert parsed.snapshot.isg1.detected is True
+    assert parsed.snapshot.isg1.course_code == "103151_10315/10018"
+    assert parsed.snapshot.isg1.grade == "BA"
+    assert parsed.snapshot.isg1.passed_academic_year_index == 1  # Prep year 2022 skipped!
+    assert parsed.snapshot.isg1.passed_term == "SPRING"
+    assert parsed.snapshot.isg1.retake_detected is False
+
+    # Trailing "ESD G" must NOT mask real failing grade "FF" as passed "G"!
+    assert parsed.snapshot.isg2.detected is True
+    assert parsed.snapshot.isg2.course_code == "103151_10315/10039"
+    assert parsed.snapshot.isg2.grade == "FF"
+    assert parsed.snapshot.isg2.passed_academic_year_index == 3
+    assert parsed.snapshot.isg2.retake_detected is False

@@ -8,6 +8,7 @@ from pathlib import Path
 import pymupdf
 import pytest
 from docx import Document
+from docx.oxml import parse_xml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BACKEND_DIR = REPO_ROOT / "backend"
@@ -17,6 +18,8 @@ if str(BACKEND_DIR) not in sys.path:
 from app.core.errors import ApiError  # noqa: E402
 from app.modules.doc_generator.renderer import (  # noqa: E402
     DEFAULT_TEMPLATE_KEY,
+    ERCIYES_CONTROL_FORM_KEY,
+    ERCIYES_MANDATORY_FORM_KEY,
     REQUIRED_PLACEHOLDERS,
     compute_sha256_prefixed,
     convert_docx_bytes_to_pdf_tmpfs,
@@ -171,3 +174,93 @@ def test_official_template_renders_all_sections_and_converts_to_pdf_zero_retenti
     assert "2201040042" in full_pdf_text
     assert "v3.1.0" in full_pdf_text
     assert "1234567890" in full_pdf_text
+
+
+def _make_erciyes_mandatory_with_textbox_docx() -> bytes:
+    doc = Document()
+    txbx_run = parse_xml(
+        '<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'xmlns:v="urn:schemas-microsoft-com:vml">'
+        "<w:pict>"
+        '<v:shape id="sgk_box" style="width:450pt;height:45pt">'
+        "<v:textbox>"
+        "<w:txbxContent>"
+        "<w:p><w:r><w:t>5510 sayili kanun geregi {{work_days}} is gunu staj talebi.</w:t></w:r></w:p>"
+        "</w:txbxContent>"
+        "</v:textbox>"
+        "</v:shape>"
+        "</w:pict>"
+        "</w:r>"
+    )
+    p = doc.add_paragraph()
+    p._p.append(txbx_run)
+
+    tbl = doc.add_table(rows=6, cols=4)
+    tbl.cell(0, 0).text = "Ad Soyad"
+    tbl.cell(0, 1).text = "{{student_name}}"
+    tbl.cell(0, 2).text = "Ogrenci No"
+    tbl.cell(0, 3).text = "{{student_no}}"
+    tbl.cell(1, 0).text = "Ogretim Yili"
+    tbl.cell(1, 1).text = "{{academic_year}}"
+    tbl.cell(1, 2).text = "E-Posta / Tel"
+    tbl.cell(1, 3).text = "{{email}} / {{phone}} / {{address}}"
+    tbl.cell(2, 0).text = "Kurum"
+    tbl.cell(2, 1).text = "{{company_name}} - {{company_activity_area}}"
+    tbl.cell(2, 2).text = "Kurum Iletisim"
+    tbl.cell(2, 3).text = "{{company_address}} / {{company_phone}} / {{company_email}}"
+    tbl.cell(3, 0).text = "Tarihler"
+    tbl.cell(3, 1).text = "{{start_date}} - {{end_date}}"
+    tbl.cell(3, 2).text = "Haftalik Gun"
+    tbl.cell(3, 3).text = "{{weekly_work_days}}"
+    tbl.cell(4, 0).text = "Yetkili"
+    tbl.cell(4, 1).text = "{{supervisor_name}} ({{supervisor_title}})"
+    tbl.cell(4, 2).text = "Yetkili Iletisim"
+    tbl.cell(4, 3).text = "{{supervisor_email}} / {{supervisor_phone}}"
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def test_textbox_placeholders_extracted_and_rendered_for_erciyes_forms(tmp_path: Path) -> None:
+    tpl_bytes = _make_erciyes_mandatory_with_textbox_docx()
+    found = extract_docx_placeholders(tpl_bytes)
+    assert "work_days" in found
+    validate_template_placeholders(found, template_key=ERCIYES_MANDATORY_FORM_KEY)
+
+    values = {
+        **_sample_values(),
+        "academic_year": "2026-2027",
+        "company_activity_area": "Kurumsal Yazılım Geliştirme",
+        "weekly_work_days": "5",
+        "supervisor_title": "Kıdemli Yazılım Mühendisi",
+        "supervisor_email": "yetkili@firma.example",
+        "supervisor_phone": "+90 352 111 22 33",
+    }
+    rendered = render_docx_bytes(tpl_bytes, values)
+    assert extract_docx_placeholders(rendered) == []
+
+    tmpfs_dir = tmp_path / "tmpfs_tbx"
+    pdf_bytes = convert_docx_bytes_to_pdf_tmpfs(rendered, tmpfs_dir=str(tmpfs_dir))
+    assert pdf_bytes.startswith(b"%PDF-")
+    assert list(tmpfs_dir.iterdir()) == []
+
+    pdf_doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        pdf_text = "\n".join(page.get_text("text") for page in pdf_doc)
+    finally:
+        pdf_doc.close()
+
+    assert "20 is gunu staj talebi." in pdf_text
+    assert "2026-2027" in pdf_text
+
+    # Verify erciyes_control_form schema validation
+    ctrl_docx = _make_docx_bytes(
+        [
+            "{{student_name}} ({{student_no}}) - {{application_date}}",
+            "{{has_previous_internship_no_box}} Hayır | {{has_previous_internship_yes_box}} Evet",
+            "{{checklist_docs_box}} Belgeler {{checklist_company_agreement_box}} Anlaşma {{checklist_engineer_box}} Mühendis",
+        ]
+    )
+    ctrl_found = extract_docx_placeholders(ctrl_docx)
+    validate_template_placeholders(ctrl_found, template_key=ERCIYES_CONTROL_FORM_KEY)

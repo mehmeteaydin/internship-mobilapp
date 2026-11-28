@@ -343,34 +343,70 @@ class DocumentGeneratorService:
         )
 
         app_date = payload.application_date or DateType.today()
+        weekly_days = (
+            str(payload.weekly_work_days)
+            if payload.weekly_work_days is not None
+            else ("6" if payload.workday_mode and "6" in payload.workday_mode else "5")
+        )
+        has_prev_no = "☑" if not payload.has_previous_internship else "☐"
+        has_prev_yes = "☑" if payload.has_previous_internship else "☐"
+        box_docs = "☑" if payload.checklist_docs_completed else "☐"
+        box_company = "☑" if payload.checklist_company_agreement else "☐"
+        box_engineer = "☑" if payload.checklist_engineer_present else "☐"
+        box_resub = "☑" if payload.checklist_rejected_resubmission else "☐"
+        box_same_co = "☑" if payload.checklist_same_company_approval else "☐"
+
         values: dict[str, str] = {
             "student_name": payload.student_name,
             "student_no": payload.student_no,
-            "department": payload.department,
-            "class_year": str(payload.class_year),
-            "phone": payload.phone,
-            "email": payload.email,
-            "address": payload.address,
+            "department": payload.department or "",
+            "class_year": str(payload.class_year) if payload.class_year is not None else "",
+            "academic_year": payload.academic_year or "",
+            "phone": payload.phone or "",
+            "email": payload.email or "",
+            "address": payload.address or "",
             "period_id": payload.period_id,
-            "period_name": payload.period_name,
-            "start_date": payload.start_date.isoformat(),
-            "end_date": payload.end_date.isoformat(),
-            "work_days": str(payload.work_days),
-            "workday_mode": payload.workday_mode,
-            "company_name": payload.company_name,
-            "company_tax_no": payload.company_tax_no,
-            "company_phone": payload.company_phone,
-            "company_address": payload.company_address,
-            "supervisor_name": payload.supervisor_name,
+            "period_name": payload.period_name or "",
+            "start_date": payload.start_date.isoformat() if payload.start_date else "",
+            "end_date": payload.end_date.isoformat() if payload.end_date else "",
+            "work_days": str(payload.work_days) if payload.work_days is not None else "",
+            "workday_mode": payload.workday_mode or "",
+            "weekly_work_days": weekly_days,
+            "company_name": payload.company_name or "",
+            "company_tax_no": payload.company_tax_no or "",
+            "company_activity_area": payload.company_activity_area or "",
+            "company_phone": payload.company_phone or "",
+            "company_address": payload.company_address or "",
+            "company_email": payload.company_email or "",
+            "supervisor_name": payload.supervisor_name or "",
+            "supervisor_title": payload.supervisor_title or "",
+            "supervisor_email": payload.supervisor_email or "",
+            "supervisor_phone": payload.supervisor_phone or "",
             "application_date": app_date.isoformat(),
             "rule_version": active_rs.version_tag,
-            "company_email": payload.company_email or "",
             "tc_kimlik_masked": payload.tc_kimlik_masked or "",
             "notes": payload.notes or "",
+            "has_previous_internship_no_box": has_prev_no,
+            "has_previous_internship_yes_box": has_prev_yes,
+            "prev_internship_1_company": payload.prev_internship_1_company or "",
+            "prev_internship_1_days": str(payload.prev_internship_1_days or ""),
+            "prev_internship_2_company": payload.prev_internship_2_company or "",
+            "prev_internship_2_days": str(payload.prev_internship_2_days or ""),
+            "checklist_docs_box": box_docs,
+            "checklist_company_agreement_box": box_company,
+            "checklist_engineer_box": box_engineer,
+            "checklist_rejected_resubmission_box": box_resub,
+            "checklist_same_company_approval_box": box_same_co,
         }
 
         docx_bytes = render_docx_bytes(template_bytes, values)
         safe_period = _sanitize_filename_part(payload.period_id)
+        if payload.template_key == "erciyes_mandatory_internship_form":
+            file_stem = f"zorunlu_staj_formu_{safe_period}"
+        elif payload.template_key == "erciyes_control_form":
+            file_stem = f"staj_kontrol_formu_{safe_period}"
+        else:
+            file_stem = f"staj_basvuru_{safe_period}"
 
         if payload.output_format == "pdf":
             pdf_bytes = await asyncio.to_thread(
@@ -379,10 +415,10 @@ class DocumentGeneratorService:
                 tmpfs_dir=self.settings.tmpfs_dir,
                 timeout_seconds=self.settings.libreoffice_timeout_seconds,
             )
-            return pdf_bytes, "application/pdf", f"staj_basvuru_{safe_period}.pdf"
+            return pdf_bytes, "application/pdf", f"{file_stem}.pdf"
 
         return (
             docx_bytes,
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            f"staj_basvuru_{safe_period}.docx",
+            f"{file_stem}.docx",
         )

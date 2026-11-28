@@ -488,3 +488,86 @@ async def test_document_generate_security_rejections(doc_api_env) -> None:
     )
     assert stale_resp.status_code == 409
     assert stale_resp.json()["code"] == "RULE_VERSION_CHANGED"
+
+
+@pytest.mark.asyncio
+async def test_multi_template_key_coexistence_with_erciyes_forms(doc_api_env) -> None:
+    ac, auth_headers, _, _, _ = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    await _upload_and_activate_official_template(ac, auth_headers, version="3.1.0")
+
+    # Build minimal synthetic control form template
+    ctrl_doc = Document()
+    ctrl_doc.add_paragraph("ERCIYES STAJ KONTROL FORMU - {{application_date}}")
+    ctrl_doc.add_paragraph("{{student_name}} / {{student_no}}")
+    ctrl_doc.add_paragraph(
+        "{{has_previous_internship_no_box}} Onceki yok | "
+        "{{has_previous_internship_yes_box}} Onceki var: {{prev_internship_1_company}} ({{prev_internship_1_days}})"
+    )
+    ctrl_doc.add_paragraph(
+        "{{checklist_docs_box}} Basvuru | "
+        "{{checklist_company_agreement_box}} Anlasma | "
+        "{{checklist_engineer_box}} Muhendis | "
+        "{{checklist_rejected_resubmission_box}} Red | "
+        "{{checklist_same_company_approval_box}} Ayni yer"
+    )
+    ctrl_buf = io.BytesIO()
+    ctrl_doc.save(ctrl_buf)
+
+    up_ctrl = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={
+            "template_key": "erciyes_control_form",
+            "name": "Erciyes Staj Başvuru Kontrol Formu",
+            "version": "1.0.0",
+        },
+        files={"file": ("kontrol.docx", ctrl_buf.getvalue(), "application/octet-stream")},
+    )
+    assert up_ctrl.status_code == 201
+    act_ctrl = await ac.patch(
+        f"/api/v1/admin/templates/{up_ctrl.json()['id']}/activate",
+        headers=auth_headers,
+    )
+    assert act_ctrl.status_code == 200
+
+    # Both template_key values must now be active simultaneously
+    active_list = [
+        item["template_key"]
+        for item in (await ac.get("/api/v1/admin/templates", headers=auth_headers)).json()
+        if item["is_active"]
+    ]
+    assert set(active_list) == {"internship_application_form", "erciyes_control_form"}
+
+    token = issue_document_authorization_token(
+        analysis_hash="ctrl123",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y2_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+
+    gen_ctrl = await ac.post(
+        "/api/v1/documents/generate",
+        json={
+            "document_authorization_token": token,
+            "period_id": "Y2_SUM",
+            "template_key": "erciyes_control_form",
+            "output_format": "docx",
+            "student_name": "Deniz Arslan",
+            "student_no": "1030510999",
+            "application_date": "2026-06-20",
+            "has_previous_internship": True,
+            "prev_internship_1_company": "Ornek Yazilim A.S.",
+            "prev_internship_1_days": 20,
+            "checklist_docs_completed": True,
+            "checklist_company_agreement": True,
+            "checklist_engineer_present": True,
+        },
+    )
+    assert gen_ctrl.status_code == 200
+    assert "staj_kontrol_formu_Y2_SUM.docx" in gen_ctrl.headers["content-disposition"]
+    rendered_text = "\n".join(p.text for p in Document(io.BytesIO(gen_ctrl.content)).paragraphs)
+    assert "☑ Onceki var: Ornek Yazilim A.S. (20)" in rendered_text
+    assert "☐ Onceki yok" in rendered_text

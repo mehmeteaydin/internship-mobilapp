@@ -195,3 +195,19 @@ def test_official_period_window_emits_non_blocking_warning_when_outside() -> Non
     assert outside.outside_official_window is True
     assert outside.end_date == date(2027, 9, 17)
     assert any("Y2_SUM" in w for w in outside.warnings)
+
+
+def test_ten_day_advance_application_notice_warning() -> None:
+    too_soon = calculate_internship_dates(
+        start_date=date(2027, 6, 21),
+        target_work_days=20,
+        reference_date=date(2027, 6, 15),  # 6 days before start (< 10)
+    )
+    assert any("en az 10 gün" in w for w in too_soon.warnings)
+
+    on_time = calculate_internship_dates(
+        start_date=date(2027, 6, 21),
+        target_work_days=20,
+        reference_date=date(2027, 6, 11),  # exactly 10 days before start
+    )
+    assert on_time.warnings == []

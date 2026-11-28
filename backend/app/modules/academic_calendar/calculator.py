@@ -12,6 +12,7 @@ from app.modules.academic_calendar.schemas import (
 )
 
 _MAX_CALCULATION_SPAN_DAYS = 730
+MIN_ADVANCE_APPLICATION_DAYS = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +144,8 @@ def calculate_internship_dates(
     count_half_day_public_holidays_as_full_workday: bool = True,
     holidays: list[HolidayEntry] | None = None,
     period_window: PeriodWindow | None = None,
+    reference_date: date | None = None,
+    min_advance_application_days: int = MIN_ADVANCE_APPLICATION_DAYS,
 ) -> CalculateDatesResponse:
     """Deterministically compute inclusive internship end date excluding holidays & weekends."""
     warnings: list[str] = []
@@ -211,6 +214,15 @@ def calculate_internship_dates(
                 f"Seçilen tarih aralığı resmî {period_window.id} staj penceresi "
                 f"({period_window.internship_start_date.isoformat()} – "
                 f"{period_window.internship_end_date.isoformat()}) dışındadır; bilgilendirme amaçlı uyarı üretildi."
+            )
+
+    if reference_date is not None:
+        days_until_start = (effective_start_date - reference_date).days
+        if days_until_start < min_advance_application_days:
+            warnings.append(
+                f"Bölüm staj ilkelerine göre başvuru belgeleri staj başlangıcından en az "
+                f"{min_advance_application_days} gün önce teslim edilmelidir "
+                f"(kalan süre: {days_until_start} gün)."
             )
 
     return CalculateDatesResponse(
