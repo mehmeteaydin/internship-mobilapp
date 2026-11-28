@@ -14,6 +14,7 @@ from app.core.database import check_db_health, get_db
 from app.core.errors import register_exception_handlers
 from app.core.logging import RequestIdMiddleware, configure_logging
 from app.core.rate_limit import InMemoryRateLimiter, RateLimitMiddleware
+from app.modules.academic_calendar.router import router as calendar_router
 from app.modules.admin_auth.router import router as admin_auth_router
 from app.modules.rag_assistant.models import RagReindexJob
 from app.modules.rag_assistant.router import router as rag_router
@@ -119,6 +120,7 @@ def create_app(
     app.include_router(admin_auth_router)
     app.include_router(rules_router)
     app.include_router(transcript_router)
+    app.include_router(calendar_router)
     app.include_router(rag_router)
     return app
 
