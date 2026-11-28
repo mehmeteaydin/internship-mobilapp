@@ -1,0 +1,490 @@
+from __future__ import annotations
+
+import copy
+import html
+import io
+import json
+import sys
+from collections.abc import AsyncGenerator
+from pathlib import Path
+
+import pymupdf
+import pytest
+import pytest_asyncio
+from docx import Document
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_DIR = REPO_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.core.config import Settings  # noqa: E402
+from app.core.database import get_db  # noqa: E402
+from app.core.db_models import Base, RagBase  # noqa: E402
+from app.core.hmac_tokens import issue_document_authorization_token  # noqa: E402
+from app.core.rate_limit import InMemoryRateLimiter  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.modules.admin_auth.bootstrap import ensure_admin_user  # noqa: E402
+from app.modules.admin_auth.models import AuditLog  # noqa: E402
+from app.modules.doc_generator.renderer import extract_docx_placeholders  # noqa: E402
+from app.modules.rag_assistant.deps import get_rag_db  # noqa: E402
+
+OFFICIAL_DOCX_PATH = REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx"
+TEST_HMAC_KEYS = {"v1": "doc-gen-api-test-hmac-secret-32-bytes!"}
+
+
+def _load_clean_rule_config() -> dict:
+    fixture_path = REPO_ROOT / "assets" / "mock_data" / "active_rule_set_v3_1.json"
+    raw = json.loads(fixture_path.read_text(encoding="utf-8"))
+    cfg = raw["config_json"]
+    cfg["period_overrides"] = []
+    return cfg
+
+
+def _make_pdf_bytes(lines: list[str]) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    body = "<br/>".join(html.escape(line) for line in lines)
+    page.insert_htmlbox(pymupdf.Rect(36, 36, 560, 800), f"<p style='font-size:10pt'>{body}</p>")
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def _make_invalid_placeholder_docx() -> bytes:
+    doc = Document()
+    doc.add_paragraph("Eksik alanlı şablon: {{student_name}}")
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _base_generate_payload(token: str | None, *, period_id: str = "Y2_SUM") -> dict:
+    return {
+        "document_authorization_token": token,
+        "period_id": period_id,
+        "template_key": "internship_application_form",
+        "output_format": "docx",
+        "student_name": "Ahmet Mehmet Öztürk",
+        "student_no": "2301020099",
+        "department": "Yazılım Mühendisliği",
+        "class_year": 2,
+        "phone": "+90 555 222 33 44",
+        "email": "ahmet.ozturk@ogrenci.univ.edu.tr",
+        "address": "Kampüs Cad. No:1 Ankara",
+        "period_name": "2. Sınıf Yaz Stajı",
+        "start_date": "2026-07-06",
+        "end_date": "2026-07-31",
+        "work_days": 20,
+        "workday_mode": "5_DAYS",
+        "company_name": "Gelişim Teknoloji A.Ş.",
+        "company_tax_no": "9876543210",
+        "company_phone": "+90 312 999 88 77",
+        "company_email": "staj@gelisimtek.example",
+        "company_address": "Teknopark Cad. No:12 Ankara",
+        "supervisor_name": "Prof. Dr. Fatma Demir",
+        "application_date": "2026-06-20",
+        "tc_kimlik_masked": "34*******12",
+        "notes": "İş yeri bilgileri doğrulandı.",
+        # Client spoofing attempt — must be ignored by backend:
+        "rule_version": "v99.9.9-spoofed",
+        "eligible": True,
+    }
+
+
+@pytest_asyncio.fixture
+async def doc_api_env(tmp_path: Path):
+    db_file = tmp_path / "doc_api_test.db"
+    templates_dir = tmp_path / "templates_storage"
+    tmpfs_dir = tmp_path / "tmpfs_docs"
+
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_file}", future=True)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(RagBase.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        await ensure_admin_user(
+            session,
+            email="komisyon.admin@univ.edu.tr",
+            password="StrongPassword123!",
+            full_name="Staj Komisyonu",
+        )
+
+    settings = Settings(
+        database_url="sqlite+aiosqlite:///:memory:",
+        rate_limit_enabled=False,
+        admin_jwt_secret="doc-api-test-jwt-secret-min-32-bytes",
+        hmac_active_kid="v1",
+        hmac_keys_json=json.dumps(TEST_HMAC_KEYS),
+        templates_storage_dir=str(templates_dir),
+        tmpfs_dir=str(tmpfs_dir),
+        max_upload_bytes=1_048_576,
+        cors_origins=["http://localhost:5173"],
+    )
+    app = create_app(settings, rate_limiter=InMemoryRateLimiter(max_requests=300))
+
+    async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_rag_db] = _override_get_db
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
+        login_resp = await ac.post(
+            "/api/v1/admin/auth/login",
+            json={"email": "komisyon.admin@univ.edu.tr", "password": "StrongPassword123!"},
+        )
+        assert login_resp.status_code == 200
+        auth_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+        yield ac, auth_headers, session_factory, templates_dir, tmpfs_dir
+
+    await engine.dispose()
+
+
+async def _publish_rule_set(ac: AsyncClient, auth_headers: dict[str, str], version_tag: str) -> str:
+    draft = await ac.post(
+        "/api/v1/admin/rules",
+        headers=auth_headers,
+        json={"version_tag": version_tag, "config_json": _load_clean_rule_config()},
+    )
+    assert draft.status_code == 201
+    rule_id = draft.json()["id"]
+    pub = await ac.post(
+        f"/api/v1/admin/rules/{rule_id}/publish",
+        headers=auth_headers,
+        json={"approved_by": "Bölüm Staj Komisyonu"},
+    )
+    assert pub.status_code == 200
+    return rule_id
+
+
+async def _upload_and_activate_official_template(
+    ac: AsyncClient,
+    auth_headers: dict[str, str],
+    *,
+    version: str = "3.1.0",
+) -> dict:
+    docx_bytes = OFFICIAL_DOCX_PATH.read_bytes()
+    # Omit template_key deliberately to verify TemplatesPage.tsx default handling.
+    upload_resp = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Zorunlu Staj Başvuru Formu", "version": version},
+        files={
+            "file": (
+                f"staj_basvuru_{version}.docx",
+                docx_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert upload_resp.status_code == 201
+    created = upload_resp.json()
+    act_resp = await ac.patch(
+        f"/api/v1/admin/templates/{created['id']}/activate",
+        headers=auth_headers,
+    )
+    assert act_resp.status_code == 200
+    return act_resp.json()
+
+
+@pytest.mark.asyncio
+async def test_admin_templates_endpoints_require_authentication(doc_api_env) -> None:
+    ac, _, _, _, _ = doc_api_env
+    assert (await ac.get("/api/v1/admin/templates")).status_code == 401
+    assert (
+        await ac.post(
+            "/api/v1/admin/templates",
+            data={"name": "Test", "version": "1.0.0"},
+            files={"file": ("t.docx", OFFICIAL_DOCX_PATH.read_bytes(), "application/octet-stream")},
+        )
+    ).status_code == 401
+    assert (await ac.patch("/api/v1/admin/templates/some-id/activate")).status_code == 401
+    assert (await ac.delete("/api/v1/admin/templates/some-id")).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_admin_template_lifecycle_upload_activate_checksum_and_soft_archive(
+    doc_api_env,
+) -> None:
+    ac, auth_headers, session_factory, templates_dir, _ = doc_api_env
+    official_bytes = OFFICIAL_DOCX_PATH.read_bytes()
+
+    # Invalid placeholder docx rejected with 422
+    bad_placeholder_resp = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Eksik Şablon", "version": "1.0.0"},
+        files={"file": ("eksik.docx", _make_invalid_placeholder_docx(), "application/octet-stream")},
+    )
+    assert bad_placeholder_resp.status_code == 422
+    assert bad_placeholder_resp.json()["code"] == "TEMPLATE_PLACEHOLDERS_INVALID"
+
+    # Non-DOCX rejected with 415
+    non_docx_resp = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "PDF Olmaz", "version": "1.0.0"},
+        files={"file": ("sahte.pdf", b"%PDF-1.4 fake", "application/pdf")},
+    )
+    assert non_docx_resp.status_code == 415
+    assert non_docx_resp.json()["code"] == "INVALID_DOCX_TEMPLATE"
+
+    # Oversized upload rejected with 413
+    oversized_resp = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Büyük Dosya", "version": "1.0.0"},
+        files={"file": ("big.docx", b"x" * (1_048_576 + 100), "application/octet-stream")},
+    )
+    assert oversized_resp.status_code == 413
+    assert oversized_resp.json()["code"] == "FILE_TOO_LARGE"
+
+    # Upload v3.1.0 -> initially inactive
+    up_v1 = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Zorunlu Staj Başvuru Formu", "version": "3.1.0"},
+        files={"file": ("staj_v3_1.docx", official_bytes, "application/octet-stream")},
+    )
+    assert up_v1.status_code == 201
+    tpl1 = up_v1.json()
+    assert tpl1["template_key"] == "internship_application_form"
+    assert tpl1["is_active"] is False
+    assert tpl1["checksum"].startswith("sha256:")
+    assert len(tpl1["placeholders_json"]) >= 20
+
+    # Duplicate (template_key, version) rejected -> 409
+    dup_resp = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Tekrar", "version": "3.1.0"},
+        files={"file": ("staj_v3_1.docx", official_bytes, "application/octet-stream")},
+    )
+    assert dup_resp.status_code == 409
+    assert dup_resp.json()["code"] == "TEMPLATE_VERSION_EXISTS"
+
+    # Detail & Download verify exact bytes
+    detail = await ac.get(f"/api/v1/admin/templates/{tpl1['id']}", headers=auth_headers)
+    assert detail.status_code == 200
+    assert detail.json()["id"] == tpl1["id"]
+
+    download = await ac.get(f"/api/v1/admin/templates/{tpl1['id']}/download", headers=auth_headers)
+    assert download.status_code == 200
+    assert download.content == official_bytes
+
+    # Activate v3.1.0
+    act_v1 = await ac.patch(f"/api/v1/admin/templates/{tpl1['id']}/activate", headers=auth_headers)
+    assert act_v1.status_code == 200
+    assert act_v1.json()["is_active"] is True
+
+    # Active template cannot be archived -> 409 ACTIVE_TEMPLATE_CANNOT_ARCHIVE
+    arch_active = await ac.delete(f"/api/v1/admin/templates/{tpl1['id']}", headers=auth_headers)
+    assert arch_active.status_code == 409
+    assert arch_active.json()["code"] == "ACTIVE_TEMPLATE_CANNOT_ARCHIVE"
+
+    # Upload v3.2.0 and activate atomically -> swaps v3.1.0 off cleanly
+    up_v2 = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Zorunlu Staj Başvuru Formu v3.2", "version": "3.2.0"},
+        files={"file": ("staj_v3_2.docx", official_bytes, "application/octet-stream")},
+    )
+    assert up_v2.status_code == 201
+    tpl2 = up_v2.json()
+
+    act_v2 = await ac.patch(f"/api/v1/admin/templates/{tpl2['id']}/activate", headers=auth_headers)
+    assert act_v2.status_code == 200
+    assert act_v2.json()["is_active"] is True
+
+    listed = (await ac.get("/api/v1/admin/templates", headers=auth_headers)).json()
+    active_ids = [item["id"] for item in listed if item["is_active"]]
+    assert active_ids == [tpl2["id"]]
+
+    # Now v3.1.0 is inactive -> soft archive succeeds (204)
+    arch_v1 = await ac.delete(f"/api/v1/admin/templates/{tpl1['id']}", headers=auth_headers)
+    assert arch_v1.status_code == 204
+
+    listed_after_archive = (await ac.get("/api/v1/admin/templates", headers=auth_headers)).json()
+    assert [item["id"] for item in listed_after_archive] == [tpl2["id"]]
+
+    listed_with_archived = (
+        await ac.get("/api/v1/admin/templates?include_archived=true", headers=auth_headers)
+    ).json()
+    assert len(listed_with_archived) == 2
+
+    # Archived template cannot be activated -> 409 TEMPLATE_ARCHIVED
+    reactivate_archived = await ac.patch(
+        f"/api/v1/admin/templates/{tpl1['id']}/activate",
+        headers=auth_headers,
+    )
+    assert reactivate_archived.status_code == 409
+    assert reactivate_archived.json()["code"] == "TEMPLATE_ARCHIVED"
+
+    # Upload v3.3.0 and tamper its file on disk -> activate detects checksum mismatch (409)
+    up_v3 = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"name": "Kurcalanmış Şablon", "version": "3.3.0"},
+        files={"file": ("staj_v3_3.docx", official_bytes, "application/octet-stream")},
+    )
+    tpl3 = up_v3.json()
+    (templates_dir / tpl3["file_path"]).write_bytes(b"corrupted-by-disk-tamper")
+
+    tamper_act = await ac.patch(f"/api/v1/admin/templates/{tpl3['id']}/activate", headers=auth_headers)
+    assert tamper_act.status_code == 409
+    assert tamper_act.json()["code"] == "TEMPLATE_CHECKSUM_MISMATCH"
+
+    # Verify audit trail entries were written
+    async with session_factory() as session:
+        actions = list(
+            (await session.execute(select(AuditLog.action).order_by(AuditLog.created_at))).scalars().all()
+        )
+    assert "template.uploaded" in actions
+    assert "template.activated" in actions
+    assert "template.archived" in actions
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_student_pipeline_generates_docx_and_pdf_with_zero_retention(
+    doc_api_env,
+) -> None:
+    ac, auth_headers, _, _, tmpfs_dir = doc_api_env
+    await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    await _upload_and_activate_official_template(ac, auth_headers, version="3.1.0")
+
+    pdf_transcript = _make_pdf_bytes(
+        [
+            "e-Devlet Barkodlu Transkript Belgesi",
+            "Sınıfı: 2",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 AA",
+        ]
+    )
+    analyze_resp = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("transkript.pdf", pdf_transcript, "application/pdf")},
+    )
+    assert analyze_resp.status_code == 200
+    analyzed = analyze_resp.json()
+
+    eval_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": analyzed["parser_snapshot"],
+            "confirmed_snapshot": analyzed["parser_snapshot"],
+            "transcript_analysis_token": analyzed["transcript_analysis_token"],
+            "student_confirmed": True,
+        },
+    )
+    assert eval_resp.status_code == 200
+    evaluated = eval_resp.json()
+    doc_token = evaluated["document_authorization_token"]
+    assert evaluated["document_authorized"] is True
+    assert doc_token
+
+    # 1. Generate DOCX in RAM
+    docx_payload = _base_generate_payload(doc_token, period_id="Y2_SUM")
+    docx_resp = await ac.post("/api/v1/documents/generate", json=docx_payload)
+    assert docx_resp.status_code == 200
+    assert (
+        docx_resp.headers["content-type"]
+        == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    assert docx_resp.headers["cache-control"] == "no-store"
+    assert "staj_basvuru_Y2_SUM.docx" in docx_resp.headers["content-disposition"]
+
+    assert extract_docx_placeholders(docx_resp.content) == []
+    rendered_doc = Document(io.BytesIO(docx_resp.content))
+    header_text = "\n".join(p.text for p in rendered_doc.sections[0].header.paragraphs)
+    assert "v3.1.0" in header_text
+    assert "v99.9.9-spoofed" not in header_text
+
+    # 2. Generate PDF via LibreOffice in tmpfs (passing token in header)
+    pdf_payload = copy.deepcopy(docx_payload)
+    pdf_payload["document_authorization_token"] = None
+    pdf_payload["output_format"] = "pdf"
+    pdf_resp = await ac.post(
+        "/api/v1/documents/generate",
+        json=pdf_payload,
+        headers={"X-Document-Authorization": doc_token},
+    )
+    assert pdf_resp.status_code == 200
+    assert pdf_resp.headers["content-type"] == "application/pdf"
+    assert pdf_resp.headers["cache-control"] == "no-store"
+    assert "staj_basvuru_Y2_SUM.pdf" in pdf_resp.headers["content-disposition"]
+    assert pdf_resp.content.startswith(b"%PDF-")
+
+    # Zero-Retention check on tmpfs directory
+    assert list(tmpfs_dir.iterdir()) == []
+
+    pdf_doc = pymupdf.open(stream=pdf_resp.content, filetype="pdf")
+    try:
+        pdf_text = "\n".join(page.get_text("text") for page in pdf_doc)
+    finally:
+        pdf_doc.close()
+
+    assert "2301020099" in pdf_text
+    assert "9876543210" in pdf_text
+    assert "v3.1.0" in pdf_text
+
+
+@pytest.mark.asyncio
+async def test_document_generate_security_rejections(doc_api_env) -> None:
+    ac, auth_headers, _, _, _ = doc_api_env
+    rule_v1_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+
+    valid_token = issue_document_authorization_token(
+        analysis_hash="abc123",
+        rule_set_id=rule_v1_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y1_SUM", "Y2_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+
+    # 0. Missing active template -> 404 ACTIVE_TEMPLATE_NOT_FOUND
+    no_tpl_resp = await ac.post(
+        "/api/v1/documents/generate",
+        json=_base_generate_payload(valid_token, period_id="Y2_SUM"),
+    )
+    assert no_tpl_resp.status_code == 404
+    assert no_tpl_resp.json()["code"] == "ACTIVE_TEMPLATE_NOT_FOUND"
+
+    await _upload_and_activate_official_template(ac, auth_headers, version="3.1.0")
+
+    # 1. Missing token -> 401 DOCUMENT_AUTHORIZATION_INVALID
+    missing_resp = await ac.post("/api/v1/documents/generate", json=_base_generate_payload(None))
+    assert missing_resp.status_code == 401
+    assert missing_resp.json()["code"] == "DOCUMENT_AUTHORIZATION_INVALID"
+
+    # 2. Forged token -> 401 DOCUMENT_AUTHORIZATION_INVALID
+    forged_resp = await ac.post(
+        "/api/v1/documents/generate",
+        json=_base_generate_payload("eyJhbGciOiJub25lIn0.eyJmb3JnZWQiOnRydWV9.bad"),
+    )
+    assert forged_resp.status_code == 401
+    assert forged_resp.json()["code"] == "DOCUMENT_AUTHORIZATION_INVALID"
+
+    # 3. Unauthorized period (Y1_SEM) -> 403 PERIOD_NOT_AUTHORIZED
+    forbidden_resp = await ac.post(
+        "/api/v1/documents/generate",
+        json=_base_generate_payload(valid_token, period_id="Y1_SEM"),
+    )
+    assert forbidden_resp.status_code == 403
+    assert forbidden_resp.json()["code"] == "PERIOD_NOT_AUTHORIZED"
+
+    # 4. Publish new RuleSet v3.2.0 -> old token becomes stale (409 RULE_VERSION_CHANGED)
+    await _publish_rule_set(ac, auth_headers, "v3.2.0")
+    stale_resp = await ac.post(
+        "/api/v1/documents/generate",
+        json=_base_generate_payload(valid_token, period_id="Y2_SUM"),
+    )
+    assert stale_resp.status_code == 409
+    assert stale_resp.json()["code"] == "RULE_VERSION_CHANGED"

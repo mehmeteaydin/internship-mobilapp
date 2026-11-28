@@ -1,0 +1,388 @@
+from __future__ import annotations
+
+import asyncio
+import hmac
+import re
+import uuid
+from datetime import date as DateType
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.database import utcnow
+from app.core.errors import ApiError
+from app.core.hmac_tokens import verify_document_authorization_token
+from app.modules.admin_auth.audit import write_audit_log
+from app.modules.doc_generator.models import DocumentTemplate
+from app.modules.doc_generator.renderer import (
+    compute_sha256_prefixed,
+    convert_docx_bytes_to_pdf_tmpfs,
+    extract_docx_placeholders,
+    render_docx_bytes,
+    validate_template_placeholders,
+)
+from app.modules.doc_generator.schemas import DocumentGenerateRequest
+from app.modules.rules_engine.service import RulesEngineService
+
+
+def _sanitize_filename_part(raw: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]+", "_", raw.strip()).strip("._")
+    return cleaned or "template"
+
+
+class DocumentGeneratorService:
+    """Admin template lifecycle + HMAC-gated zero-retention document generator."""
+
+    def __init__(self, db: AsyncSession, settings: Settings) -> None:
+        self.db = db
+        self.settings = settings
+
+    def _storage_base_dir(self) -> Path:
+        return Path(self.settings.templates_storage_dir).resolve()
+
+    def _resolve_template_path(self, stored_path: str) -> Path:
+        base_dir = self._storage_base_dir()
+        raw_path = Path(stored_path)
+        candidate = raw_path.resolve() if raw_path.is_absolute() else (base_dir / raw_path).resolve()
+        if not candidate.is_relative_to(base_dir):
+            raise ApiError(
+                status_code=400,
+                code="INVALID_TEMPLATE_PATH",
+                message="Geçersiz şablon dosya yolu.",
+            )
+        return candidate
+
+    def _read_verified_template_bytes(
+        self,
+        template: DocumentTemplate,
+        *,
+        mismatch_status: int = 409,
+        mismatch_code: str = "TEMPLATE_CHECKSUM_MISMATCH",
+    ) -> bytes:
+        file_path = self._resolve_template_path(template.file_path)
+        if not file_path.is_file():
+            raise ApiError(
+                status_code=404,
+                code="TEMPLATE_FILE_MISSING",
+                message="Şablon dosyası depolama alanında bulunamadı.",
+            )
+        data = file_path.read_bytes()
+        actual_checksum = compute_sha256_prefixed(data)
+        if not hmac.compare_digest(actual_checksum, template.checksum):
+            raise ApiError(
+                status_code=mismatch_status,
+                code=mismatch_code,
+                message="Şablon dosya bütünlük (checksum) doğrulaması başarısız oldu.",
+            )
+        return data
+
+    async def list_templates(
+        self,
+        *,
+        template_key: str | None = None,
+        include_archived: bool = False,
+    ) -> list[DocumentTemplate]:
+        stmt = select(DocumentTemplate)
+        if template_key is not None and template_key.strip():
+            stmt = stmt.where(DocumentTemplate.template_key == template_key.strip())
+        if not include_archived:
+            stmt = stmt.where(DocumentTemplate.archived_at.is_(None))
+        stmt = stmt.order_by(DocumentTemplate.is_active.desc(), DocumentTemplate.created_at.desc())
+        return list((await self.db.execute(stmt)).scalars().all())
+
+    async def get_template_or_404(self, template_id: str) -> DocumentTemplate:
+        template = await self.db.get(DocumentTemplate, template_id)
+        if template is None:
+            raise ApiError(
+                status_code=404,
+                code="TEMPLATE_NOT_FOUND",
+                message="Belge şablonu bulunamadı.",
+            )
+        return template
+
+    async def upload_template(
+        self,
+        *,
+        template_key: str,
+        name: str,
+        version: str,
+        filename: str | None,
+        content: bytes,
+        admin_id: str,
+    ) -> DocumentTemplate:
+        clean_key = template_key.strip()
+        clean_name = name.strip()
+        clean_version = version.strip()
+        if not clean_key or not clean_name or not clean_version:
+            raise ApiError(
+                status_code=422,
+                code="INVALID_TEMPLATE_METADATA",
+                message="template_key, name ve version alanları boş olamaz.",
+            )
+
+        if filename and not filename.lower().endswith(".docx"):
+            raise ApiError(
+                status_code=415,
+                code="INVALID_DOCX_TEMPLATE",
+                message="Yalnızca .docx uzantılı şablon dosyaları yüklenebilir.",
+            )
+
+        placeholders = extract_docx_placeholders(content)
+        validate_template_placeholders(placeholders, template_key=clean_key)
+
+        existing_stmt = select(DocumentTemplate).where(
+            DocumentTemplate.template_key == clean_key,
+            DocumentTemplate.version == clean_version,
+        )
+        if (await self.db.execute(existing_stmt)).scalar_one_or_none() is not None:
+            raise ApiError(
+                status_code=409,
+                code="TEMPLATE_VERSION_EXISTS",
+                message=f"'{clean_key}' için '{clean_version}' sürümü zaten mevcut.",
+            )
+
+        checksum = compute_sha256_prefixed(content)
+        base_dir = self._storage_base_dir()
+        base_dir.mkdir(parents=True, exist_ok=True)
+        safe_filename = (
+            f"{_sanitize_filename_part(clean_key)}_"
+            f"{_sanitize_filename_part(clean_version)}_"
+            f"{uuid.uuid4().hex[:8]}.docx"
+        )
+        target_path = self._resolve_template_path(safe_filename)
+        target_path.write_bytes(content)
+
+        template = DocumentTemplate(
+            id=str(uuid.uuid4()),
+            template_key=clean_key,
+            name=clean_name,
+            version=clean_version,
+            file_path=safe_filename,
+            checksum=checksum,
+            placeholders_json=placeholders,
+            is_active=False,
+            uploaded_by=admin_id,
+        )
+
+        try:
+            self.db.add(template)
+            await self.db.flush()
+            await write_audit_log(
+                self.db,
+                admin_id=admin_id,
+                action="template.uploaded",
+                entity_type="document_template",
+                entity_id=template.id,
+                payload_summary={
+                    "template_key": clean_key,
+                    "version": clean_version,
+                    "checksum": checksum,
+                    "placeholder_count": len(placeholders),
+                },
+            )
+            await self.db.commit()
+            await self.db.refresh(template)
+        except IntegrityError as exc:
+            await self.db.rollback()
+            target_path.unlink(missing_ok=True)
+            raise ApiError(
+                status_code=409,
+                code="TEMPLATE_VERSION_EXISTS",
+                message=f"'{clean_key}' için '{clean_version}' sürümü zaten mevcut.",
+            ) from exc
+        except Exception:
+            await self.db.rollback()
+            target_path.unlink(missing_ok=True)
+            raise
+
+        return template
+
+    async def download_template(self, template_id: str) -> tuple[DocumentTemplate, bytes, str]:
+        template = await self.get_template_or_404(template_id)
+        data = self._read_verified_template_bytes(template)
+        safe_name = (
+            f"{_sanitize_filename_part(template.template_key)}_"
+            f"{_sanitize_filename_part(template.version)}.docx"
+        )
+        return template, data, safe_name
+
+    async def activate_template(
+        self,
+        template_id: str,
+        *,
+        admin_id: str,
+    ) -> DocumentTemplate:
+        template = await self.get_template_or_404(template_id)
+        if template.archived_at is not None:
+            raise ApiError(
+                status_code=409,
+                code="TEMPLATE_ARCHIVED",
+                message="Arşivlenmiş bir şablon aktifleştirilemez.",
+            )
+
+        data = self._read_verified_template_bytes(template)
+        placeholders = extract_docx_placeholders(data)
+        validate_template_placeholders(placeholders, template_key=template.template_key)
+
+        siblings_stmt = select(DocumentTemplate).where(
+            DocumentTemplate.template_key == template.template_key,
+            DocumentTemplate.id != template.id,
+            DocumentTemplate.is_active.is_(True),
+            DocumentTemplate.archived_at.is_(None),
+        )
+        active_siblings = list((await self.db.execute(siblings_stmt)).scalars().all())
+        now = utcnow()
+        for sibling in active_siblings:
+            sibling.is_active = False
+            sibling.updated_at = now
+
+        # Flush deactivation before activating target due to partial unique index uq_document_templates_active_key.
+        await self.db.flush()
+
+        template.is_active = True
+        template.placeholders_json = placeholders
+        template.updated_at = now
+
+        await write_audit_log(
+            self.db,
+            admin_id=admin_id,
+            action="template.activated",
+            entity_type="document_template",
+            entity_id=template.id,
+            payload_summary={
+                "template_key": template.template_key,
+                "version": template.version,
+                "deactivated_ids": [item.id for item in active_siblings],
+            },
+        )
+        await self.db.commit()
+        await self.db.refresh(template)
+        return template
+
+    async def archive_template(self, template_id: str, *, admin_id: str) -> None:
+        template = await self.get_template_or_404(template_id)
+        if template.is_active:
+            raise ApiError(
+                status_code=409,
+                code="ACTIVE_TEMPLATE_CANNOT_ARCHIVE",
+                message="Aktif şablon arşivlenemez. Önce başka bir şablonu aktifleştirin.",
+            )
+        if template.archived_at is not None:
+            raise ApiError(
+                status_code=409,
+                code="TEMPLATE_ALREADY_ARCHIVED",
+                message="Şablon zaten arşivlenmiş.",
+            )
+
+        now = utcnow()
+        template.archived_at = now
+        template.updated_at = now
+        await write_audit_log(
+            self.db,
+            admin_id=admin_id,
+            action="template.archived",
+            entity_type="document_template",
+            entity_id=template.id,
+            payload_summary={
+                "template_key": template.template_key,
+                "version": template.version,
+            },
+        )
+        await self.db.commit()
+
+    async def generate_document(
+        self,
+        payload: DocumentGenerateRequest,
+        *,
+        header_token: str | None = None,
+    ) -> tuple[bytes, str, str]:
+        raw_token = (payload.document_authorization_token or "").strip() or (
+            header_token or ""
+        ).strip()
+        if not raw_token:
+            raise ApiError(
+                status_code=401,
+                code="DOCUMENT_AUTHORIZATION_INVALID",
+                message="Değerlendirme süreniz doldu, lütfen transkriptinizi yeniden doğrulayın.",
+            )
+
+        active_rs = await RulesEngineService(self.db).get_published_or_404()
+        verify_document_authorization_token(
+            raw_token,
+            keys=self.settings.hmac_keys,
+            active_rule_set_id=active_rs.id,
+            active_rule_version=active_rs.version_tag,
+            requested_period_id=payload.period_id,
+        )
+
+        tpl_stmt = (
+            select(DocumentTemplate)
+            .where(
+                DocumentTemplate.template_key == payload.template_key,
+                DocumentTemplate.is_active.is_(True),
+                DocumentTemplate.archived_at.is_(None),
+            )
+            .limit(1)
+        )
+        active_template = (await self.db.execute(tpl_stmt)).scalar_one_or_none()
+        if active_template is None:
+            raise ApiError(
+                status_code=404,
+                code="ACTIVE_TEMPLATE_NOT_FOUND",
+                message="Aktif belge şablonu bulunamadı.",
+                details={"template_key": payload.template_key},
+            )
+
+        template_bytes = self._read_verified_template_bytes(
+            active_template,
+            mismatch_status=500,
+            mismatch_code="TEMPLATE_INTEGRITY_ERROR",
+        )
+
+        app_date = payload.application_date or DateType.today()
+        values: dict[str, str] = {
+            "student_name": payload.student_name,
+            "student_no": payload.student_no,
+            "department": payload.department,
+            "class_year": str(payload.class_year),
+            "phone": payload.phone,
+            "email": payload.email,
+            "address": payload.address,
+            "period_id": payload.period_id,
+            "period_name": payload.period_name,
+            "start_date": payload.start_date.isoformat(),
+            "end_date": payload.end_date.isoformat(),
+            "work_days": str(payload.work_days),
+            "workday_mode": payload.workday_mode,
+            "company_name": payload.company_name,
+            "company_tax_no": payload.company_tax_no,
+            "company_phone": payload.company_phone,
+            "company_address": payload.company_address,
+            "supervisor_name": payload.supervisor_name,
+            "application_date": app_date.isoformat(),
+            "rule_version": active_rs.version_tag,
+            "company_email": payload.company_email or "",
+            "tc_kimlik_masked": payload.tc_kimlik_masked or "",
+            "notes": payload.notes or "",
+        }
+
+        docx_bytes = render_docx_bytes(template_bytes, values)
+        safe_period = _sanitize_filename_part(payload.period_id)
+
+        if payload.output_format == "pdf":
+            pdf_bytes = await asyncio.to_thread(
+                convert_docx_bytes_to_pdf_tmpfs,
+                docx_bytes,
+                tmpfs_dir=self.settings.tmpfs_dir,
+                timeout_seconds=self.settings.libreoffice_timeout_seconds,
+            )
+            return pdf_bytes, "application/pdf", f"staj_basvuru_{safe_period}.pdf"
+
+        return (
+            docx_bytes,
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            f"staj_basvuru_{safe_period}.docx",
+        )

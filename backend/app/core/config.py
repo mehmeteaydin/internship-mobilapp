@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     rate_limit_requests_per_minute: int = 60
     max_upload_bytes: int = 5_242_880
     tmpfs_dir: str = "/tmp/staj_docs"
+    templates_storage_dir: str = "storage/templates"
+    libreoffice_timeout_seconds: int = 30
 
     rag_llm_api_url: str = ""
     rag_llm_api_key: str = ""

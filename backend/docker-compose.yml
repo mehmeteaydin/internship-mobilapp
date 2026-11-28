@@ -43,6 +43,8 @@ services:
       RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
       MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
       TMPFS_DIR: /tmp/staj_docs
+      TEMPLATES_STORAGE_DIR: /app/storage/templates
+      LIBREOFFICE_TIMEOUT_SECONDS: ${LIBREOFFICE_TIMEOUT_SECONDS:-30}
       RAG_LLM_API_URL: ${RAG_LLM_API_URL:-}
       RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
       RAG_LLM_MODEL: ${RAG_LLM_MODEL:-gpt-4o-mini}
@@ -52,6 +54,7 @@ services:
       - /tmp/staj_docs:rw,noexec,nosuid,size=128m
     volumes:
       - ../assets:/app/assets:ro
+      - templates_data:/app/storage/templates
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
       interval: 10s
@@ -91,4 +94,5 @@ services:
 
 volumes:
   postgres_data:
+  templates_data:
   admin_web_node_modules:

@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import io
+import json
+import sys
+from pathlib import Path
+
+import pymupdf
+import pytest
+from docx import Document
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_DIR = REPO_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.core.errors import ApiError  # noqa: E402
+from app.modules.doc_generator.renderer import (  # noqa: E402
+    DEFAULT_TEMPLATE_KEY,
+    REQUIRED_PLACEHOLDERS,
+    compute_sha256_prefixed,
+    convert_docx_bytes_to_pdf_tmpfs,
+    extract_docx_placeholders,
+    render_docx_bytes,
+    validate_template_placeholders,
+)
+
+OFFICIAL_DOCX_PATH = REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx"
+SCHEMA_PATH = REPO_ROOT / "assets" / "templates" / "template_placeholders_schema.json"
+
+
+def _make_docx_bytes(paragraphs: list[str]) -> bytes:
+    doc = Document()
+    for text in paragraphs:
+        doc.add_paragraph(text)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _sample_values() -> dict[str, str]:
+    return {
+        "student_name": "Zeynep Şahin Çağlar",
+        "student_no": "2201040042",
+        "department": "Bilgisayar Mühendisliği",
+        "class_year": "3",
+        "phone": "+90 532 111 22 33",
+        "email": "zeynep.caglar@ogrenci.univ.edu.tr",
+        "address": "Üniversite Mah. Mühendislik Cad. No:14 Çankaya/Ankara",
+        "period_id": "Y2_SUM",
+        "period_name": "2. Sınıf Yaz Stajı",
+        "start_date": "2026-07-06",
+        "end_date": "2026-07-31",
+        "work_days": "20",
+        "workday_mode": "5_DAYS",
+        "company_name": "Anadolu Yazılım ve Mühendislik A.Ş.",
+        "company_tax_no": "1234567890",
+        "company_phone": "+90 312 444 55 66",
+        "company_email": "ik@anadoluyazilim.example",
+        "company_address": "Teknokent A Blok No:5 Gölbaşı/Ankara",
+        "supervisor_name": "Dr. Ahmet Yılmaz",
+        "application_date": "2026-06-15",
+        "rule_version": "v3.1.0",
+        "tc_kimlik_masked": "12*******89",
+        "notes": "5 iş günü (Cumartesi hariç) çalışma takvimi onaylanmıştır.",
+    }
+
+
+def test_official_template_schema_extraction_and_sha256() -> None:
+    schema = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+    template_bytes = OFFICIAL_DOCX_PATH.read_bytes()
+
+    found = extract_docx_placeholders(template_bytes)
+    validate_template_placeholders(found, template_key=DEFAULT_TEMPLATE_KEY)
+
+    expected_required = set(schema["required_placeholders"])
+    expected_optional = set(schema["optional_placeholders"])
+    assert expected_required == REQUIRED_PLACEHOLDERS
+    assert expected_required.issubset(set(found))
+    assert set(found).issubset(expected_required | expected_optional)
+
+    digest = compute_sha256_prefixed(template_bytes)
+    assert digest.startswith("sha256:")
+    assert len(digest) == len("sha256:") + 64
+
+
+def test_placeholder_validation_rejects_missing_unknown_and_corrupt_files() -> None:
+    incomplete_docx = _make_docx_bytes(["Öğrenci: {{student_name}} ({{student_no}})"])
+    found_incomplete = extract_docx_placeholders(incomplete_docx)
+    with pytest.raises(ApiError) as missing_exc:
+        validate_template_placeholders(found_incomplete, template_key=DEFAULT_TEMPLATE_KEY)
+    assert missing_exc.value.status_code == 422
+    assert missing_exc.value.code == "TEMPLATE_PLACEHOLDERS_INVALID"
+    assert "company_name" in missing_exc.value.details["missing"]
+
+    unknown_docx = _make_docx_bytes(["{{student_name}} {{unknown_evil_field}}"])
+    found_unknown = extract_docx_placeholders(unknown_docx)
+    with pytest.raises(ApiError) as unknown_exc:
+        validate_template_placeholders(found_unknown, template_key=DEFAULT_TEMPLATE_KEY)
+    assert unknown_exc.value.status_code == 422
+    assert unknown_exc.value.code == "TEMPLATE_PLACEHOLDERS_INVALID"
+    assert unknown_exc.value.details["unknown"] == ["unknown_evil_field"]
+
+    for bad_bytes in (b"", b"not-a-docx-zip-file"):
+        with pytest.raises(ApiError) as bad_exc:
+            extract_docx_placeholders(bad_bytes)
+        assert bad_exc.value.status_code == 415
+        assert bad_exc.value.code == "INVALID_DOCX_TEMPLATE"
+
+
+def test_split_run_placeholder_rendering_preserves_clean_text() -> None:
+    doc = Document()
+    paragraph = doc.add_paragraph()
+    paragraph.add_run("Öğrenci Adı: ")
+    paragraph.add_run("{{")
+    paragraph.add_run("student_")
+    paragraph.add_run("name")
+    paragraph.add_run("}} - Kural: {{rule_version}}")
+
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    rendered = render_docx_bytes(
+        buf.getvalue(),
+        {"student_name": "Elif Kaya", "rule_version": "v3.1.0"},
+    )
+    rendered_doc = Document(io.BytesIO(rendered))
+    assert rendered_doc.paragraphs[0].text == "Öğrenci Adı: Elif Kaya - Kural: v3.1.0"
+    assert extract_docx_placeholders(rendered) == []
+
+
+def test_official_template_renders_all_sections_and_converts_to_pdf_zero_retention(
+    tmp_path: Path,
+) -> None:
+    template_bytes = OFFICIAL_DOCX_PATH.read_bytes()
+    values = _sample_values()
+
+    rendered_docx = render_docx_bytes(template_bytes, values)
+    assert extract_docx_placeholders(rendered_docx) == []
+
+    rendered_doc = Document(io.BytesIO(rendered_docx))
+    header_text = "\n".join(p.text for p in rendered_doc.sections[0].header.paragraphs)
+    footer_text = "\n".join(p.text for p in rendered_doc.sections[0].footer.paragraphs)
+    body_text = "\n".join(p.text for p in rendered_doc.paragraphs)
+    table_text = "\n".join(
+        cell.text for table in rendered_doc.tables for row in table.rows for cell in row.cells
+    )
+
+    assert "v3.1.0" in header_text
+    assert "2026-06-15" in footer_text
+    assert "Zeynep Şahin Çağlar" in body_text or "Zeynep Şahin Çağlar" in table_text
+    assert "Anadolu Yazılım ve Mühendislik A.Ş." in table_text
+    assert "Dr. Ahmet Yılmaz" in table_text
+
+    tmpfs_dir = tmp_path / "tmpfs_docs"
+    pdf_bytes = convert_docx_bytes_to_pdf_tmpfs(
+        rendered_docx,
+        tmpfs_dir=str(tmpfs_dir),
+    )
+    assert pdf_bytes.startswith(b"%PDF-")
+
+    # Zero-Retention proof: tmpfs_dir must have zero leftover files/subdirectories.
+    assert list(tmpfs_dir.iterdir()) == []
+
+    pdf_doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        full_pdf_text = "\n".join(page.get_text("text") for page in pdf_doc)
+    finally:
+        pdf_doc.close()
+
+    assert "2201040042" in full_pdf_text
+    assert "v3.1.0" in full_pdf_text
+    assert "1234567890" in full_pdf_text
