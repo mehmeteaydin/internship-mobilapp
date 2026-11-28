@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-staj_yardimcisi}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-staj_yardimcisi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@postgres:5432/staj_yardimcisi}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:-change_me_min_32_bytes_admin_jwt_secret}
+      ADMIN_ACCESS_TOKEN_EXPIRE_MINUTES: ${ADMIN_ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      ADMIN_REFRESH_TOKEN_EXPIRE_DAYS: ${ADMIN_REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      ADMIN_REFRESH_COOKIE_NAME: ${ADMIN_REFRESH_COOKIE_NAME:-staj_admin_refresh}
+      ADMIN_REFRESH_COOKIE_SECURE: ${ADMIN_REFRESH_COOKIE_SECURE:-false}
+      ADMIN_REFRESH_COOKIE_SAMESITE: ${ADMIN_REFRESH_COOKIE_SAMESITE:-lax}
+      ADMIN_REFRESH_COOKIE_PATH: ${ADMIN_REFRESH_COOKIE_PATH:-/api/v1/admin/auth}
+      HMAC_ACTIVE_KID: ${HMAC_ACTIVE_KID:-v1}
+      HMAC_KEYS_JSON: ${HMAC_KEYS_JSON:-{"v1":"change_me_min_32_bytes_hmac_secret"}}
+      TRANSCRIPT_TOKEN_EXPIRE_MINUTES: ${TRANSCRIPT_TOKEN_EXPIRE_MINUTES:-15}
+      DOCUMENT_TOKEN_EXPIRE_MINUTES: ${DOCUMENT_TOKEN_EXPIRE_MINUTES:-10}
+      RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
+      TMPFS_DIR: /tmp/staj_docs
+      RAG_LLM_API_URL: ${RAG_LLM_API_URL:-}
+      RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
+      RAG_LLM_MODEL: ${RAG_LLM_MODEL:-gpt-4o-mini}
+    ports:
+      - "8000:8000"
+    tmpfs:
+      - /tmp/staj_docs:rw,noexec,nosuid,size=128m
+    volumes:
+      - ../assets:/app/assets:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  rag-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.modules.rag_assistant.reindex_worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@postgres:5432/staj_yardimcisi}
+      RAG_LLM_API_URL: ${RAG_LLM_API_URL:-}
+      RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
+      RAG_LLM_MODEL: ${RAG_LLM_MODEL:-gpt-4o-mini}
+    restart: unless-stopped
+
+  admin-web:
+    image: node:22-alpine
+    working_dir: /app
+    depends_on:
+      - api
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+      VITE_USE_MOCK_API: ${VITE_USE_MOCK_API:-false}
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../admin-web:/app
+      - admin_web_node_modules:/app/node_modules
+    command: ["sh", "-c", "npm ci && npm run dev -- --host 0.0.0.0"]
+
+volumes:
+  postgres_data:
+  admin_web_node_modules:

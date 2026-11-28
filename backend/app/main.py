@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import Depends, FastAPI, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings, get_settings
+from app.core.database import check_db_health, get_db
+from app.core.errors import register_exception_handlers
+from app.core.logging import RequestIdMiddleware, configure_logging
+from app.core.rate_limit import InMemoryRateLimiter, RateLimitMiddleware
+from app.modules.admin_auth.router import router as admin_auth_router
+from app.modules.rag_assistant.models import RagReindexJob
+from app.modules.rag_assistant.router import router as rag_router
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    rate_limiter: InMemoryRateLimiter | None = None,
+) -> FastAPI:
+    effective_settings = settings or get_settings()
+    configure_logging(effective_settings.log_level)
+
+    app = FastAPI(
+        title="Staj Yardımcısı API",
+        version=effective_settings.app_version,
+    )
+    app.state.settings = effective_settings
+
+    limiter = rate_limiter or InMemoryRateLimiter(
+        max_requests=effective_settings.rate_limit_requests_per_minute,
+        window_seconds=60,
+    )
+
+    # Starlette wraps middlewares in LIFO order:
+    # RequestIdMiddleware executes first, then CORSMiddleware, then RateLimitMiddleware.
+    app.add_middleware(
+        RateLimitMiddleware,
+        limiter=limiter,
+        enabled=effective_settings.rate_limit_enabled,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=effective_settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
+    app.add_middleware(RequestIdMiddleware)
+
+    register_exception_handlers(app)
+
+    @app.get("/health", tags=["operations"])
+    async def health_check(db: AsyncSession = Depends(get_db)) -> JSONResponse:
+        db_ok = False
+        try:
+            db_ok = await check_db_health(db)
+        except Exception:  # noqa: BLE001
+            db_ok = False
+
+        rag_worker_info: dict[str, Any] = {
+            "status": "unknown",
+            "active_jobs": 0,
+            "last_heartbeat_at": None,
+        }
+
+        if db_ok:
+            try:
+                active_stmt = select(func.count(RagReindexJob.id)).where(
+                    RagReindexJob.status.in_(["QUEUED", "RUNNING"])
+                )
+                running_stmt = select(func.count(RagReindexJob.id)).where(
+                    RagReindexJob.status == "RUNNING"
+                )
+                hb_stmt = select(func.max(RagReindexJob.heartbeat_at))
+
+                active_jobs = int((await db.execute(active_stmt)).scalar_one() or 0)
+                running_jobs = int((await db.execute(running_stmt)).scalar_one() or 0)
+                last_hb = (await db.execute(hb_stmt)).scalar_one_or_none()
+
+                worker_status = "idle"
+                if running_jobs > 0:
+                    worker_status = "running"
+                elif active_jobs > 0:
+                    worker_status = "queued"
+
+                rag_worker_info = {
+                    "status": worker_status,
+                    "active_jobs": active_jobs,
+                    "last_heartbeat_at": last_hb.isoformat() if last_hb is not None else None,
+                }
+            except SQLAlchemyError:
+                rag_worker_info = {
+                    "status": "uninitialized",
+                    "active_jobs": 0,
+                    "last_heartbeat_at": None,
+                }
+
+        payload = {
+            "status": "ok" if db_ok else "degraded",
+            "version": effective_settings.app_version,
+            "database": "ok" if db_ok else "error",
+            "rag_worker": rag_worker_info,
+        }
+        return JSONResponse(
+            status_code=status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+            content=payload,
+        )
+
+    app.include_router(admin_auth_router)
+    app.include_router(rag_router)
+    return app
+
+
+app = create_app()

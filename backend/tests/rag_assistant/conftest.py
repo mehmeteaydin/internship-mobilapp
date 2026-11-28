@@ -17,6 +17,7 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from app.core.db_models import Base as CoreBase  # noqa: E402
 from app.modules.rag_assistant.deps import get_current_admin_identity, get_rag_db  # noqa: E402
 from app.modules.rag_assistant.models import RagBase, RagReindexJob, RagSource  # noqa: E402
 from app.modules.rag_assistant.reindex_worker import RagReindexWorker  # noqa: E402
@@ -29,6 +30,7 @@ async def rag_db_env(tmp_path: Path):
     db_file = tmp_path / "rag_test.db"
     engine = create_async_engine(f"sqlite+aiosqlite:///{db_file}", future=True)
     async with engine.begin() as conn:
+        await conn.run_sync(CoreBase.metadata.create_all)
         await conn.run_sync(RagBase.metadata.create_all)
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
