@@ -5,11 +5,8 @@ import 'package:staj_yardimcisi/app/navigation/erciyes_drawer.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
-import 'package:staj_yardimcisi/features/assistant/assistant_screen.dart';
-import 'package:staj_yardimcisi/features/calendar/calendar_screen.dart';
-import 'package:staj_yardimcisi/features/documents/documents_screen.dart';
+import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/features/home/home_screen.dart';
-import 'package:staj_yardimcisi/features/transcript/transcript_screen.dart';
 
 /// Uygulamanın ana gezinme kabuğu.
 class AppShell extends StatefulWidget {
