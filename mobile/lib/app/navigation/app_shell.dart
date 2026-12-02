@@ -5,7 +5,7 @@ import 'package:staj_yardimcisi/app/navigation/erciyes_drawer.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
-import 'package:staj_yardimcisi/core/widgets/section_card.dart';
+import 'package:staj_yardimcisi/features/assistant/assistant_screen.dart';
 import 'package:staj_yardimcisi/features/calendar/calendar_screen.dart';
 import 'package:staj_yardimcisi/features/documents/documents_screen.dart';
 import 'package:staj_yardimcisi/features/home/home_screen.dart';
@@ -59,11 +59,9 @@ class _AppShellState extends State<AppShell> {
         );
       case 4:
       default:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-4'),
-          icon: Icons.forum_rounded,
-          title: 'Staj Asistanı & Kural Matrisi',
-          subtitle: 'Kaynaklı RAG asistan modülü hazırlanıyor.',
+        return AssistantScreen(
+          key: const ValueKey('tab-4'),
+          controller: _controller,
         );
     }
   }
@@ -104,54 +102,6 @@ class _AppShellState extends State<AppShell> {
           ),
         );
       },
-    );
-  }
-}
-
-class _FeaturePlaceholderView extends StatelessWidget {
-  const _FeaturePlaceholderView({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 110),
-      children: [
-        SectionCard(
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: ErciyesColors.infoBg,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Icon(icon, color: ErciyesColors.navyDeep),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }
