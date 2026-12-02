@@ -7,6 +7,7 @@ import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/features/home/home_screen.dart';
+import 'package:staj_yardimcisi/features/transcript/transcript_screen.dart';
 
 /// Uygulamanın ana gezinme kabuğu.
 class AppShell extends StatefulWidget {
@@ -35,11 +36,9 @@ class _AppShellState extends State<AppShell> {
   Widget _buildTabContent(int index) {
     switch (index) {
       case 0:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-0'),
-          icon: Icons.fact_check_rounded,
-          title: 'Transkript & Uygunluk Analizi',
-          subtitle: 'e-Devlet / OBİSİS PDF analizi modülü hazırlanıyor.',
+        return TranscriptScreen(
+          key: const ValueKey('tab-0'),
+          controller: _controller,
         );
       case 1:
         return const _FeaturePlaceholderView(
