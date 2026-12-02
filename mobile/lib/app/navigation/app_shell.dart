@@ -7,6 +7,7 @@ import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/features/calendar/calendar_screen.dart';
+import 'package:staj_yardimcisi/features/documents/documents_screen.dart';
 import 'package:staj_yardimcisi/features/home/home_screen.dart';
 import 'package:staj_yardimcisi/features/transcript/transcript_screen.dart';
 
@@ -52,11 +53,9 @@ class _AppShellState extends State<AppShell> {
           controller: _controller,
         );
       case 3:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-3'),
-          icon: Icons.description_rounded,
-          title: 'Resmî Belge Üretici',
-          subtitle: 'DOCX / PDF başvuru formu modülü hazırlanıyor.',
+        return DocumentsScreen(
+          key: const ValueKey('tab-3'),
+          controller: _controller,
         );
       case 4:
       default:
