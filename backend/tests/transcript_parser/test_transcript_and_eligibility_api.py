@@ -1,0 +1,472 @@
+from __future__ import annotations
+
+import copy
+import html
+import json
+import sys
+from collections.abc import AsyncGenerator
+from pathlib import Path
+
+import pymupdf
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_DIR = REPO_ROOT / "backend"
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from app.core.config import Settings  # noqa: E402
+from app.core.database import get_db  # noqa: E402
+from app.core.db_models import Base, RagBase  # noqa: E402
+from app.core.errors import ApiError  # noqa: E402
+from app.core.hmac_tokens import verify_document_authorization_token  # noqa: E402
+from app.core.rate_limit import InMemoryRateLimiter  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.modules.admin_auth.bootstrap import ensure_admin_user  # noqa: E402
+from app.modules.rag_assistant.deps import get_rag_db  # noqa: E402
+
+TEST_HMAC_KEYS = {"v1": "api-test-hmac-secret-key-min-32-bytes!"}
+
+
+def _load_clean_config() -> dict:
+    fixture_path = REPO_ROOT / "assets" / "mock_data" / "active_rule_set_v3_1.json"
+    raw = json.loads(fixture_path.read_text(encoding="utf-8"))
+    cfg = raw["config_json"]
+    cfg["period_overrides"] = []
+    return cfg
+
+
+def _make_pdf_bytes(lines: list[str]) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    body = "<br/>".join(html.escape(line) for line in lines)
+    page.insert_htmlbox(pymupdf.Rect(36, 36, 560, 800), f"<p style='font-size:10pt'>{body}</p>")
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def _make_scanned_pdf_bytes() -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page()
+    page.draw_rect(pymupdf.Rect(50, 50, 400, 600), color=(0, 0, 0), width=2)
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+@pytest_asyncio.fixture
+async def transcript_api_env(tmp_path: Path):
+    db_file = tmp_path / "transcript_api_test.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_file}", future=True)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(RagBase.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        await ensure_admin_user(
+            session,
+            email="komisyon.admin@univ.edu.tr",
+            password="StrongPassword123!",
+            full_name="Staj Komisyonu",
+        )
+
+    settings = Settings(
+        database_url="sqlite+aiosqlite:///:memory:",
+        rate_limit_enabled=False,
+        admin_jwt_secret="transcript-api-test-jwt-secret-min-32-bytes",
+        hmac_active_kid="v1",
+        hmac_keys_json=json.dumps(TEST_HMAC_KEYS),
+        cors_origins=["http://localhost:5173"],
+    )
+    app = create_app(settings, rate_limiter=InMemoryRateLimiter(max_requests=200))
+
+    async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_rag_db] = _override_get_db
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
+        login_resp = await ac.post(
+            "/api/v1/admin/auth/login",
+            json={"email": "komisyon.admin@univ.edu.tr", "password": "StrongPassword123!"},
+        )
+        assert login_resp.status_code == 200
+        auth_headers = {"Authorization": f"Bearer {login_resp.json()['access_token']}"}
+        yield ac, auth_headers
+
+    await engine.dispose()
+
+
+async def _publish_default_rules(ac: AsyncClient, auth_headers: dict[str, str]) -> str:
+    draft = await ac.post(
+        "/api/v1/admin/rules",
+        headers=auth_headers,
+        json={"version_tag": "v3.1.0", "config_json": _load_clean_config()},
+    )
+    assert draft.status_code == 201
+    rule_id = draft.json()["id"]
+    pub = await ac.post(
+        f"/api/v1/admin/rules/{rule_id}/publish",
+        headers=auth_headers,
+        json={"approved_by": "Bölüm Staj Komisyonu"},
+    )
+    assert pub.status_code == 200
+    return rule_id
+
+
+@pytest.mark.asyncio
+async def test_end_to_end_analyze_and_evaluate_issues_valid_document_authorization_token(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    rule_id = await _publish_default_rules(ac, auth_headers)
+
+    alias_resp = await ac.post(
+        "/api/v1/admin/course-aliases",
+        headers=auth_headers,
+        json={
+            "course_type": "ISG1",
+            "course_code": "OISG101",
+            "course_name_alias": "Özel İSG Dersi I",
+        },
+    )
+    assert alias_resp.status_code == 201
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "e-Devlet Barkodlu Transkript Belgesi",
+            "Sınıfı: 2",
+            "1. Yarıyıl",
+            "OISG101 Özel İSG Dersi I 2 AA",
+        ]
+    )
+    analyze_resp = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("transkript.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert analyze_resp.status_code == 200
+    analyzed = analyze_resp.json()
+    assert analyzed["source_format"] == "E_DEVLET"
+    assert analyzed["parser_snapshot"]["isg1"]["course_code"] == "OISG101"
+    assert analyzed["parser_snapshot"]["isg1"]["grade"] == "AA"
+    assert analyzed["token_expires_in_seconds"] == 900
+
+    eval_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": analyzed["parser_snapshot"],
+            "confirmed_snapshot": analyzed["parser_snapshot"],
+            "transcript_analysis_token": analyzed["transcript_analysis_token"],
+            "student_confirmed": True,
+        },
+    )
+    assert eval_resp.status_code == 200
+    evaluated = eval_resp.json()
+    assert evaluated["rule_set_id"] == rule_id
+    assert evaluated["rule_version"] == "v3.1.0"
+    assert evaluated["overall_status"] == "ELIGIBLE"
+    assert evaluated["student_declared"] is False
+    assert evaluated["modified_fields"] == []
+    assert evaluated["declaration_badge"] is None
+    assert evaluated["document_authorized"] is True
+    assert evaluated["document_token_expires_in_seconds"] == 600
+    doc_token = evaluated["document_authorization_token"]
+    assert doc_token
+
+    # Verify issued document_authorization_token cryptographically
+    claims = verify_document_authorization_token(
+        doc_token,
+        keys=TEST_HMAC_KEYS,
+        active_rule_set_id=rule_id,
+        active_rule_version="v3.1.0",
+        requested_period_id="Y2_SUM",
+    )
+    assert "Y1_SUM" in claims.eligible_period_ids
+    assert "Y1_SEM" not in claims.eligible_period_ids
+
+    with pytest.raises(ApiError) as forbidden_period:
+        verify_document_authorization_token(
+            doc_token,
+            keys=TEST_HMAC_KEYS,
+            active_rule_set_id=rule_id,
+            active_rule_version="v3.1.0",
+            requested_period_id="Y1_SEM",
+        )
+    assert forbidden_period.value.status_code == 403
+    assert forbidden_period.value.code == "PERIOD_NOT_AUTHORIZED"
+
+    with pytest.raises(ApiError) as changed_rule:
+        verify_document_authorization_token(
+            doc_token,
+            keys=TEST_HMAC_KEYS,
+            active_rule_set_id="new-rule-id",
+            active_rule_version="v3.2.0",
+            requested_period_id="Y2_SUM",
+        )
+    assert changed_rule.value.status_code == 409
+    assert changed_rule.value.code == "RULE_VERSION_CHANGED"
+
+
+@pytest.mark.asyncio
+async def test_server_side_diff_blocks_client_tampering_even_with_forged_client_flags(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "OBS Not Döküm Belgesi — Sınıf: 2",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 FF",
+        ]
+    )
+    analyzed = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("transkript.pdf", pdf_bytes, "application/pdf")},
+        )
+    ).json()
+
+    tampered_confirmed = copy.deepcopy(analyzed["parser_snapshot"])
+    tampered_confirmed["isg1"]["grade"] = "AA"
+
+    # Client injects forged flags attempting to claim no declaration and eligibility
+    eval_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": analyzed["parser_snapshot"],
+            "confirmed_snapshot": tampered_confirmed,
+            "transcript_analysis_token": analyzed["transcript_analysis_token"],
+            "student_confirmed": True,
+            "student_declared": False,
+            "eligible": True,
+            "verified": True,
+        },
+    )
+    assert eval_resp.status_code == 200
+    evaluated = eval_resp.json()
+    assert evaluated["overall_status"] == "ELIGIBLE"
+    assert evaluated["student_declared"] is True
+    assert evaluated["modified_fields"] == ["isg1.grade"]
+    assert evaluated["declaration_badge"] == "Öğrenci Beyanına Dayalı (Transkriptten Doğrulanmadı)"
+    assert evaluated["document_authorized"] is False
+    assert evaluated["document_authorization_token"] is None
+    assert evaluated["commission_guidance"] is not None
+
+
+@pytest.mark.asyncio
+async def test_tampered_parser_snapshot_rejected_by_canonical_hash_binding(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "OBS Transkript Belgesi — Sınıf: 2",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 FF",
+        ]
+    )
+    analyzed = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("transkript.pdf", pdf_bytes, "application/pdf")},
+        )
+    ).json()
+
+    forged_snapshot = copy.deepcopy(analyzed["parser_snapshot"])
+    forged_snapshot["isg1"]["grade"] = "AA"
+
+    eval_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": forged_snapshot,
+            "confirmed_snapshot": forged_snapshot,
+            "transcript_analysis_token": analyzed["transcript_analysis_token"],
+            "student_confirmed": True,
+        },
+    )
+    assert eval_resp.status_code == 401
+    assert eval_resp.json()["code"] == "TRANSCRIPT_TOKEN_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_student_does_not_receive_document_authorization_token(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "e-Devlet Transkript Belgesi — Sınıf: 2",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 AA",
+        ]
+    )
+    analyzed = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("transkript.pdf", pdf_bytes, "application/pdf")},
+        )
+    ).json()
+
+    eval_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": analyzed["parser_snapshot"],
+            "confirmed_snapshot": analyzed["parser_snapshot"],
+            "transcript_analysis_token": analyzed["transcript_analysis_token"],
+            "student_confirmed": False,
+        },
+    )
+    assert eval_resp.status_code == 200
+    evaluated = eval_resp.json()
+    assert evaluated["overall_status"] == "ELIGIBLE"
+    assert evaluated["student_declared"] is False
+    assert evaluated["document_authorized"] is False
+    assert evaluated["document_authorization_token"] is None
+    assert evaluated["commission_guidance"] is not None
+
+
+@pytest.mark.asyncio
+async def test_conditional_simulation_and_review_required_never_issue_document_token(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    # Conditional simulation
+    in_progress_pdf = _make_pdf_bytes(
+        [
+            "OBS Transkript — Sınıf: 1",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 Devam Ediyor",
+        ]
+    )
+    an1 = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("ip.pdf", in_progress_pdf, "application/pdf")},
+        )
+    ).json()
+    ev1 = (
+        await ac.post(
+            "/api/v1/eligibility/evaluate",
+            json={
+                "parser_snapshot": an1["parser_snapshot"],
+                "confirmed_snapshot": an1["parser_snapshot"],
+                "transcript_analysis_token": an1["transcript_analysis_token"],
+                "student_confirmed": True,
+                "assume_in_progress_passed": True,
+            },
+        )
+    ).json()
+    assert ev1["overall_status"] == "CONDITIONAL_ELIGIBLE"
+    assert ev1["document_authorized"] is False
+    assert ev1["document_authorization_token"] is None
+    assert ev1["commission_guidance"] is not None
+
+    # Review required (DC)
+    dc_pdf = _make_pdf_bytes(
+        [
+            "OBS Transkript — Sınıf: 2",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 DC",
+        ]
+    )
+    an2 = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("dc.pdf", dc_pdf, "application/pdf")},
+        )
+    ).json()
+    ev2 = (
+        await ac.post(
+            "/api/v1/eligibility/evaluate",
+            json={
+                "parser_snapshot": an2["parser_snapshot"],
+                "confirmed_snapshot": an2["parser_snapshot"],
+                "transcript_analysis_token": an2["transcript_analysis_token"],
+                "student_confirmed": True,
+            },
+        )
+    ).json()
+    assert ev2["overall_status"] == "REVIEW_REQUIRED"
+    assert ev2["document_authorized"] is False
+    assert ev2["document_authorization_token"] is None
+    assert ev2["commission_guidance"] is not None
+
+
+@pytest.mark.asyncio
+async def test_analyze_endpoint_rejects_scanned_corrupt_and_oversized_uploads(
+    transcript_api_env,
+) -> None:
+    ac, _ = transcript_api_env
+
+    # Scanned PDF -> 415 PDF_NO_TEXT_LAYER
+    r_scan = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("scan.pdf", _make_scanned_pdf_bytes(), "application/pdf")},
+    )
+    assert r_scan.status_code == 415
+    assert r_scan.json()["code"] == "PDF_NO_TEXT_LAYER"
+
+    # Non-PDF bytes -> 415 INVALID_PDF_FILE
+    r_bad = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("fake.pdf", b"plain text not a pdf", "application/pdf")},
+    )
+    assert r_bad.status_code == 415
+    assert r_bad.json()["code"] == "INVALID_PDF_FILE"
+
+    # > 5 MB upload -> 413 FILE_TOO_LARGE
+    big_bytes = b"%PDF-1.4\n" + (b"0" * 5_242_881)
+    r_big = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("huge.pdf", big_bytes, "application/pdf")},
+    )
+    assert r_big.status_code == 413
+    assert r_big.json()["code"] == "FILE_TOO_LARGE"
+
+
+@pytest.mark.asyncio
+async def test_evaluate_returns_404_when_no_active_rule_set_published(
+    transcript_api_env,
+) -> None:
+    ac, _ = transcript_api_env
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "e-Devlet Transkript Belgesi — Sınıf: 2",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 AA",
+        ]
+    )
+    analyze_resp = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("transkript.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert analyze_resp.status_code == 200
+    analyzed = analyze_resp.json()
+
+    eval_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": analyzed["parser_snapshot"],
+            "confirmed_snapshot": analyzed["parser_snapshot"],
+            "transcript_analysis_token": analyzed["transcript_analysis_token"],
+            "student_confirmed": True,
+        },
+    )
+    assert eval_resp.status_code == 404
+    assert eval_resp.json()["code"] == "ACTIVE_RULE_SET_NOT_FOUND"
