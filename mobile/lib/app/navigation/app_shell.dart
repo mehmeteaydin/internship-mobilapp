@@ -6,6 +6,7 @@ import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
+import 'package:staj_yardimcisi/features/calendar/calendar_screen.dart';
 import 'package:staj_yardimcisi/features/home/home_screen.dart';
 import 'package:staj_yardimcisi/features/transcript/transcript_screen.dart';
 
@@ -41,11 +42,9 @@ class _AppShellState extends State<AppShell> {
           controller: _controller,
         );
       case 1:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-1'),
-          icon: Icons.calendar_month_rounded,
-          title: 'İş Günü & Akademik Takvim',
-          subtitle: 'Resmî tatil düşümlü tarih hesaplayıcı hazırlanıyor.',
+        return CalendarScreen(
+          key: const ValueKey('tab-1'),
+          controller: _controller,
         );
       case 2:
         return HomeScreen(
