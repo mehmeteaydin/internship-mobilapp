@@ -6,6 +6,7 @@ import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
+import 'package:staj_yardimcisi/features/home/home_screen.dart';
 
 /// Uygulamanın ana gezinme kabuğu.
 class AppShell extends StatefulWidget {
@@ -48,11 +49,9 @@ class _AppShellState extends State<AppShell> {
           subtitle: 'Resmî tatil düşümlü tarih hesaplayıcı hazırlanıyor.',
         );
       case 2:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-2'),
-          icon: Icons.home_rounded,
-          title: 'Erciyes Staj Yardımcısı',
-          subtitle: 'Ana sayfa ve duyuru modülü hazırlanıyor.',
+        return HomeScreen(
+          key: const ValueKey('tab-2'),
+          controller: _controller,
         );
       case 3:
         return const _FeaturePlaceholderView(
