@@ -38,32 +38,24 @@ class _AppShellState extends State<AppShell> {
   Widget _buildTabContent(int index) {
     switch (index) {
       case 0:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-0'),
-          icon: Icons.fact_check_rounded,
-          title: 'Transkript & Uygunluk Analizi',
-          subtitle: 'e-Devlet / OBİSİS PDF analizi modülü hazırlanıyor.',
+        return TranscriptScreen(
+          key: const ValueKey('tab-0'),
+          controller: _controller,
         );
       case 1:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-1'),
-          icon: Icons.calendar_month_rounded,
-          title: 'İş Günü & Akademik Takvim',
-          subtitle: 'Resmî tatil düşümlü tarih hesaplayıcı hazırlanıyor.',
+        return CalendarScreen(
+          key: const ValueKey('tab-1'),
+          controller: _controller,
         );
       case 2:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-2'),
-          icon: Icons.home_rounded,
-          title: 'Erciyes Staj Yardımcısı',
-          subtitle: 'Ana sayfa ve duyuru modülü hazırlanıyor.',
+        return HomeScreen(
+          key: const ValueKey('tab-2'),
+          controller: _controller,
         );
       case 3:
-        return const _FeaturePlaceholderView(
-          key: ValueKey('tab-3'),
-          icon: Icons.description_rounded,
-          title: 'Resmî Belge Üretici',
-          subtitle: 'DOCX / PDF başvuru formu modülü hazırlanıyor.',
+        return DocumentsScreen(
+          key: const ValueKey('tab-3'),
+          controller: _controller,
         );
       case 4:
       default:
