@@ -20,13 +20,23 @@
     "file_path": "assets/rag_sources/02_bolum_staj_komisyonu_esaslari_ve_duyurulari.md"
   },
   {
-    "source_id": "src-sss-2026",
-    "source_title": "Bölüm Web Sitesi Staj SSS",
-    "source_url": "https://bilgisayar.univ.edu.tr/staj-sss",
+    "source_id": "src-erciyes-ym-ilkeleri",
+    "source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj Uygulama İlkeleri",
+    "source_url": "https://ym.erciyes.edu.tr/tr/staj-ilkeleri",
+    "source_type": "COMMITTEE_RULE",
+    "priority": 2,
+    "published_at": "2026-12-12T00:00:00Z",
+    "source_version": "2026.12",
+    "file_path": "assets/rag_sources/04_erciyes_ym_staj_uygulama_ilkeleri.md"
+  },
+  {
+    "source_id": "src-erciyes-ym-sss",
+    "source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
     "source_type": "FAQ",
     "priority": 3,
-    "published_at": "2026-10-20T00:00:00Z",
-    "source_version": "2026.1",
+    "published_at": "2026-12-12T00:00:00Z",
+    "source_version": "2026.12",
     "file_path": "assets/rag_sources/03_bolum_web_sitesi_staj_sss.md"
   }
 ]

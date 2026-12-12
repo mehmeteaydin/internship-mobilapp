@@ -161,4 +161,13 @@ export interface AssistantAskResponse {
   conflict_detected: boolean;
   redirect_target: string | null;
   pii_masked: boolean;
+  matched_question?: string | null;
+  match_score?: number | null;
+}
+
+export interface RagUrlSyncResponse {
+  source: RagSourceRecord;
+  changed: boolean;
+  parsed_items: number;
+  reindex_job: RagReindexJobRecord | null;
 }

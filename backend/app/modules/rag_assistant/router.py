@@ -12,6 +12,8 @@ from app.modules.rag_assistant.schemas import (
     RagSourceCreate,
     RagSourceDetailResponse,
     RagSourceResponse,
+    RagUrlSyncRequest,
+    RagUrlSyncResponse,
 )
 from app.modules.rag_assistant.service import RagService
 
@@ -41,6 +43,16 @@ async def create_rag_source(
     service = RagService(db)
     created = await service.create_source(payload, admin_id=admin_id)
     return RagSourceDetailResponse.model_validate(created)
+
+
+@admin_router.post("/sources/sync-url", response_model=RagUrlSyncResponse)
+async def sync_rag_source_from_url(
+    payload: RagUrlSyncRequest,
+    db: AsyncSession = Depends(get_rag_db),
+    admin_id: str = Depends(get_current_admin_identity),
+) -> RagUrlSyncResponse:
+    service = RagService(db)
+    return await service.sync_from_official_url(payload, admin_id=admin_id)
 
 
 @admin_router.get("/sources/{source_id}", response_model=RagSourceDetailResponse)
