@@ -11,6 +11,7 @@ import type {
   LoginResponse,
   RagReindexJobRecord,
   RagSourceRecord,
+  RagUrlSyncResponse,
   RuleSetRecord,
   SimulateDiffResponse,
 } from "./types";
@@ -501,6 +502,28 @@ export const adminApi = {
     return request<RagReindexJobRecord>("/api/v1/admin/rag/reindex", {
       method: "POST",
       body: JSON.stringify(sourceIds?.length ? { source_ids: sourceIds } : {}),
+    });
+  },
+
+  async syncRagSourceUrl(
+    preset: "staj_sss" | "staj_ilkeleri"
+  ): Promise<RagUrlSyncResponse> {
+    if (USE_MOCK) {
+      const targetId = preset === "staj_sss" ? "src-erciyes-ym-sss" : "src-erciyes-ym-ilkeleri";
+      const existing = mockStore.ragSources.find((s) => s.id === targetId);
+      const source: RagSourceRecord =
+        existing ??
+        mockStore.ragSources[0];
+      return {
+        source,
+        changed: false,
+        parsed_items: preset === "staj_sss" ? 49 : 14,
+        reindex_job: null,
+      };
+    }
+    return request<RagUrlSyncResponse>("/api/v1/admin/rag/sources/sync-url", {
+      method: "POST",
+      body: JSON.stringify({ preset, auto_reindex: true }),
     });
   },
 

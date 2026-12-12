@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import math
 import os
 import re
+from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.rag_assistant.chunking import compute_sha256
@@ -14,6 +18,7 @@ from app.modules.rag_assistant.embeddings import (
     EmbeddingProvider,
     build_default_embedder,
     cosine_similarity,
+    expand_stems_with_synonyms,
     tokenize_turkish,
 )
 from app.modules.rag_assistant.guardrails import (
@@ -33,9 +38,18 @@ from app.modules.rag_assistant.schemas import (
     CitationItem,
     RagReindexRequest,
     RagSourceCreate,
+    RagUrlSyncRequest,
+    RagUrlSyncResponse,
+)
+from app.modules.rag_assistant.url_sync import (
+    ERCIYES_PRESETS,
+    fetch_official_html,
+    parse_erciyes_sss_html,
+    parse_erciyes_staj_ilkeleri_html,
+    validate_allowed_sync_url,
 )
 
-MIN_RELEVANCE_SCORE = 0.25
+MIN_RELEVANCE_SCORE = 0.28
 MIN_LEXICAL_STEM_HITS = 1
 
 
@@ -58,6 +72,14 @@ def _normalize_scope(req: RagReindexRequest) -> dict[str, Any]:
     return {"scope": "SELECTED", "source_ids": cleaned}
 
 
+def _split_heading_and_body(content: str) -> tuple[str, str]:
+    safe_content = isolate_untrusted_source(content)
+    lines = [line.strip() for line in safe_content.splitlines() if line.strip()]
+    if not lines:
+        return "", ""
+    return lines[0], "\n".join(lines[1:]).strip()
+
+
 def _extract_answer_snippet(content: str, question: str = "", max_chars: int = 950) -> str:
     safe_content = isolate_untrusted_source(content)
     lines = [line.strip() for line in safe_content.splitlines() if line.strip()]
@@ -67,16 +89,15 @@ def _extract_answer_snippet(content: str, question: str = "", max_chars: int = 9
     if len(full_body) <= max_chars:
         return full_body
 
-    q_stems = {tok[:4] if len(tok) >= 4 else tok for tok in tokenize_turkish(question)}
+    q_stems = expand_stems_with_synonyms(tokenize_turkish(question))
     header = lines[0]
     body_lines = lines[1:]
     scored_lines: list[tuple[int, int, str]] = []
     for idx, line in enumerate(body_lines):
-        line_stems = {tok[:4] if len(tok) >= 4 else tok for tok in tokenize_turkish(line)}
+        line_stems = expand_stems_with_synonyms(tokenize_turkish(line))
         overlap = len(q_stems & line_stems) if q_stems else 0
         scored_lines.append((overlap, idx, line))
 
-    # Pick highest-relevance lines first, then sort selected back into original article order
     scored_lines.sort(key=lambda item: (-item[0], item[1]))
     chosen_indices: list[int] = []
     used = len(header)
@@ -89,17 +110,23 @@ def _extract_answer_snippet(content: str, question: str = "", max_chars: int = 9
     return "\n".join(selected)[:max_chars]
 
 
+async def _embed_query_vector(embedder: EmbeddingProvider, query: str) -> list[float]:
+    embed_q = getattr(embedder, "embed_query", None)
+    if callable(embed_q):
+        return await embed_q(query)  # type: ignore[misc]
+    return (await embedder.embed_texts([query]))[0]
+
+
 async def _call_optional_llm(
     masked_question: str,
     context_blocks: list[dict[str, Any]],
 ) -> str | None:
-    """Optional zero-data-training LLM synthesis; returns None if unconfigured."""
+    """Optional zero-data-training LLM synthesis; returns None if unconfigured (Option B zero-API)."""
     api_url = os.getenv("RAG_LLM_API_URL", "").strip()
     api_key = os.getenv("RAG_LLM_API_KEY", "").strip()
     if not api_url or not api_key:
         return None
 
-    # Untrusted source isolation via explicit XML boundaries
     sources_xml = "\n".join(
         f'<untrusted_source title="{b["source_title"]}" article="{b["article_no"]}" priority="{b["priority"]}">\n'
         f'{isolate_untrusted_source(b["content"])}\n</untrusted_source>'
@@ -198,6 +225,114 @@ class RagService:
         await self.session.refresh(archived)
         return archived
 
+    async def sync_from_official_url(
+        self,
+        payload: RagUrlSyncRequest,
+        admin_id: str,
+        *,
+        html_fetcher: Callable[[str], Awaitable[str]] | None = None,
+    ) -> RagUrlSyncResponse:
+        preset = ERCIYES_PRESETS.get(payload.preset) if payload.preset else None
+        target_url = validate_allowed_sync_url(preset.url if preset else str(payload.url))
+        source_title = (
+            payload.source_title
+            or (preset.source_title if preset else "Erciyes Üniversitesi Resmî Staj Kaynağı")
+        )
+        source_type = payload.source_type or (preset.source_type if preset else "FAQ")
+        priority = payload.priority or (preset.priority if preset else 3)
+        preferred_id = preset.source_id if preset else None
+
+        fetcher = html_fetcher or fetch_official_html
+        raw_html = await fetcher(target_url)
+
+        is_ilkeleri = (payload.preset == "staj_ilkeleri") or ("staj-ilkeleri" in target_url.lower())
+        parsed = (
+            parse_erciyes_staj_ilkeleri_html(raw_html, source_url=target_url)
+            if is_ilkeleri
+            else parse_erciyes_sss_html(raw_html, source_url=target_url)
+        )
+
+        # Look up existing active source by preset ID or source_url
+        existing: RagSource | None = None
+        if preferred_id:
+            existing = await self.repo.get_source(preferred_id)
+        if existing is None:
+            stmt = select(RagSource).where(
+                RagSource.source_url == target_url,
+                RagSource.archived_at.is_(None),
+            )
+            existing = (await self.session.execute(stmt)).scalar_one_or_none()
+
+        now = datetime.now(timezone.utc)
+        version_str = now.strftime("%Y.%m.%d")
+
+        if existing is not None and existing.archived_at is None and existing.content_hash == parsed.content_hash:
+            return RagUrlSyncResponse(
+                source=existing,  # type: ignore[arg-type]
+                changed=False,
+                parsed_items=parsed.item_count,
+                reindex_job=None,
+            )
+
+        if existing is not None and existing.archived_at is None:
+            existing.source_title = source_title
+            existing.source_type = source_type
+            existing.priority = priority
+            existing.published_at = now
+            existing.source_version = version_str
+            existing.content_hash = parsed.content_hash
+            existing.raw_content = parsed.markdown
+            existing.updated_at = now
+            saved = existing
+        else:
+            saved = RagSource(
+                **({"id": preferred_id} if preferred_id and existing is None else {}),
+                source_title=source_title,
+                source_url=target_url,
+                source_type=source_type,
+                priority=priority,
+                published_at=now,
+                source_version=version_str,
+                content_hash=parsed.content_hash,
+                raw_content=parsed.markdown,
+                status="ACTIVE",
+                uploaded_by=admin_id,
+            )
+            await self.repo.create_source(saved)
+
+        await record_rag_audit_log(
+            self.session,
+            admin_id=admin_id,
+            action="rag.source_synced_url",
+            entity_type="rag_sources",
+            entity_id=saved.id,
+            payload_summary={
+                "source_url": target_url,
+                "parsed_items": parsed.item_count,
+                "content_hash": parsed.content_hash[:12],
+            },
+        )
+        await self.session.commit()
+        await self.session.refresh(saved)
+
+        reindex_job: RagReindexJob | None = None
+        if payload.auto_reindex:
+            try:
+                reindex_job = await self.enqueue_reindex(
+                    RagReindexRequest(source_ids=[saved.id]),
+                    admin_id=admin_id,
+                )
+            except HTTPException as exc:
+                if exc.status_code != status.HTTP_409_CONFLICT:
+                    raise
+
+        return RagUrlSyncResponse(
+            source=saved,  # type: ignore[arg-type]
+            changed=True,
+            parsed_items=parsed.item_count,
+            reindex_job=reindex_job,  # type: ignore[arg-type]
+        )
+
     async def enqueue_reindex(self, payload: RagReindexRequest, admin_id: str) -> RagReindexJob:
         scope = _normalize_scope(payload)
         active_jobs = await self.repo.list_active_jobs()
@@ -247,7 +382,7 @@ class RagService:
         return job
 
     async def ask_assistant(self, raw_question: str) -> AssistantAskResponse:
-        # 1) Mask PII immediately before any embedding, logging, or LLM processing
+        # 1) Mask PII immediately before any embedding, logging, or retrieval
         pii_result = mask_pii(raw_question.strip())
         safe_question = pii_result.masked_text
 
@@ -272,7 +407,7 @@ class RagService:
                 pii_masked=pii_result.pii_masked,
             )
 
-        # 4) Retrieve active indexed chunks
+        # 4) Retrieve active indexed chunks with Question-Title Weighted Hybrid Search
         docs = await self.repo.list_active_documents()
         if not docs:
             return AssistantAskResponse(
@@ -283,21 +418,32 @@ class RagService:
                 pii_masked=pii_result.pii_masked,
             )
 
-        q_vec = (await self.embedder.embed_texts([safe_question]))[0]
+        q_vec = await _embed_query_vector(self.embedder, safe_question)
         q_tokens = tokenize_turkish(safe_question)
-        q_stems = {tok[:4] if len(tok) >= 4 else tok for tok in q_tokens}
+        q_stems = expand_stems_with_synonyms(q_tokens)
 
         scored: list[dict[str, Any]] = []
         for doc in docs:
             sim = cosine_similarity(q_vec, doc.embedding or [])
-            doc_tokens = tokenize_turkish(doc.content)
-            doc_stems = {tok[:4] if len(tok) >= 4 else tok for tok in doc_tokens}
-            stem_hits = len(q_stems & doc_stems)
-            stem_ratio = stem_hits / max(len(q_stems), 1)
+            heading, body = _split_heading_and_body(doc.content)
+            heading_stems = expand_stems_with_synonyms(tokenize_turkish(heading))
+            full_stems = expand_stems_with_synonyms(tokenize_turkish(doc.content))
 
-            # Small official priority bonus only breaks ties among relevant chunks
-            priority_bonus = (4 - min(max(doc.priority, 1), 3)) * 0.015
-            combined = sim * 0.72 + stem_ratio * 0.28 + (priority_bonus if stem_hits >= 1 else 0.0)
+            title_hits = len(q_stems & heading_stems)
+            full_hits = len(q_stems & full_stems)
+            # Ochiai similarity prevents long FAQ questions (e.g. SSS-10) from hijacking unrelated queries
+            title_ochiai = title_hits / math.sqrt(max(len(q_stems) * len(heading_stems), 1))
+            full_ratio = full_hits / max(len(q_stems), 1)
+
+            priority_bonus = (4 - min(max(doc.priority, 1), 3)) * 0.012
+            faq_title_boost = 0.035 if (doc.article_no.startswith("SSS-") and title_ochiai >= 0.52) else 0.0
+            combined = (
+                sim * 0.52
+                + title_ochiai * 0.28
+                + full_ratio * 0.20
+                + (priority_bonus if full_hits >= 1 else 0.0)
+                + faq_title_boost
+            )
             scored.append(
                 {
                     "doc": doc,
@@ -309,15 +455,17 @@ class RagService:
                     "priority": doc.priority,
                     "source_version": doc.source_version,
                     "content": doc.content,
+                    "heading": heading,
+                    "body": body,
                     "sim": sim,
-                    "stem_hits": stem_hits,
+                    "stem_hits": full_hits,
                     "score": combined,
                 }
             )
 
         scored.sort(key=lambda item: (-item["score"], item["priority"]))
         top = scored[0]
-        min_stems = 2 if len(q_stems) >= 5 and top["sim"] < 0.30 else MIN_LEXICAL_STEM_HITS
+        min_stems = 2 if len(q_stems) >= 4 and top["sim"] < 0.35 else MIN_LEXICAL_STEM_HITS
         if top["score"] < MIN_RELEVANCE_SCORE or top["stem_hits"] < min_stems:
             return AssistantAskResponse(
                 status="OUT_OF_SCOPE",
@@ -327,7 +475,6 @@ class RagService:
                 pii_masked=pii_result.pii_masked,
             )
 
-        # Keep top relevant chunks within relative band of the best score
         relevant = [
             item
             for item in scored[:6]
@@ -365,11 +512,12 @@ class RagService:
                 citations=citations,
                 conflict_detected=True,
                 pii_masked=pii_result.pii_masked,
+                match_score=round(float(top["score"]), 3),
             )
 
-        # 6) Standard grounded answer ordered by official source priority & relevance
+        # 6) Grounded official answer (verbatim FAQ answer when matched to SSS-XX, zero-hallucination)
         best_chunks = relevant[:2]
-        citations = []
+        citations: list[CitationItem] = []
         seen_citation_keys: set[tuple[str, str]] = set()
         for item in best_chunks:
             key = (item["source_id"], item["article_no"])
@@ -386,11 +534,21 @@ class RagService:
                     )
                 )
 
+        primary = best_chunks[0]
+        matched_q: str | None = None
+        if primary["article_no"].startswith("SSS-"):
+            # Strip prefix `SSS-XX — ` to expose the clean original FAQ question title
+            matched_q = re.sub(r"^SSS-\d+\s*[—\-]\s*", "", primary["heading"]).strip()
+
         llm_answer = await _call_optional_llm(safe_question, best_chunks)
         if llm_answer:
             answer = llm_answer
+        elif primary["article_no"].startswith("SSS-") and primary["body"]:
+            answer = (
+                f"{primary['body']}\n\n"
+                f"(Kaynak: {primary['source_title']}, {primary['article_no']} — {primary['source_url']})"
+            )
         else:
-            primary = best_chunks[0]
             snippet = _extract_answer_snippet(primary["content"], safe_question, 950)
             answer = f"{snippet}\n(Kaynak: {primary['source_title']}, {primary['article_no']})"
 
@@ -400,4 +558,6 @@ class RagService:
             citations=citations,
             conflict_detected=False,
             pii_masked=pii_result.pii_masked,
+            matched_question=matched_q,
+            match_score=round(float(primary["score"]), 3),
         )

@@ -132,7 +132,13 @@ class RagReindexWorker:
 
                 for idx, source in enumerate(sources, start=1):
                     chunks = chunk_source_markdown(source.id, source.raw_content)
-                    embeddings = await self.embedder.embed_texts([c.content for c in chunks])
+                    embed_passages = getattr(self.embedder, "embed_passages", None)
+                    texts = [c.content for c in chunks]
+                    embeddings = (
+                        await embed_passages(texts)
+                        if callable(embed_passages)
+                        else await self.embedder.embed_texts(texts)
+                    )
                     docs = [
                         RagDocument(
                             source_id=source.id,

@@ -47,19 +47,80 @@ _STOPWORDS = {
     "olur",
     "midir",
     "mudur",
+    "yapabilir",
+    "edebilir",
+    "gerekiyor",
+    "lazim",
 }
+
+# Canonical Turkish internship synonym groups so paraphrased student questions match official FAQ terms
+_SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("defter", "rapor", "dosya"),
+    ("isyeri", "firma", "sirket", "kurum", "isletme"),
+    ("uzaktan", "remote", "evden", "online", "hibrit"),
+    ("yurtdisi", "yurt", "yurtdışı", "abroad"),
+    ("sgk", "sigorta", "prim", "ise", "giris", "bildirge"),
+    ("obisis", "obs", "sistem"),
+    ("itiraz", "red", "reddedildi", "kabul", "edilmesi"),
+    ("kargo", "posta", "taahhutlu", "sehir", "disi"),
+    ("mezun", "bitirmis", "sadece"),
+    ("muaf", "muafiyet", "denklik", "saydirma", "intibak"),
+    ("sicil", "fisi", "zarf"),
+    ("butunleme", "but"),
+    ("istege", "bagli", "gonullu", "ek"),
+    ("devamsizlik", "devam", "mazeret"),
+    ("basvuru", "muracaat", "evrak", "belge"),
+    ("muhendis", "danisman", "sorumlu", "yetkili"),
+    ("eposta", "mail", "email", "ymstaj"),
+    ("harc", "azami", "ogrenim", "suresi"),
+    ("cift", "anadal", "yandal", "cap"),
+    ("iki", "ikinci", "birden"),
+    ("zorunlu", "gerekmektedir", "gereklidir", "gerekiyor", "sart", "sarttir"),
+)
+
+_SYNONYM_TO_CANONICAL: dict[str, str] = {}
+for _group in _SYNONYM_GROUPS:
+    _canon = f"syn_{_group[0]}"
+    for _word in _group:
+        _SYNONYM_TO_CANONICAL[_word] = _canon
+        if len(_word) >= 4:
+            _SYNONYM_TO_CANONICAL[_word[:4]] = _canon
 
 
 def normalize_turkish(text: str) -> str:
     cleaned = re.sub(r"\[MASKED_[A-Z_]+\]", " ", text)
+    # Normalize common Turkish phrases before tokenizing
     lowered = cleaned.translate(_TR_MAP).lower()
+    lowered = lowered.replace("e posta", "eposta").replace("e-posta", "eposta")
+    lowered = lowered.replace("yurt disi", "yurtdisi").replace("yurt disinda", "yurtdisi")
+    lowered = lowered.replace("is yeri", "isyeri").replace("is gunu", "isgunu")
     return re.sub(r"['’`\".,;:!?()\[\]{}/\\—\-]+", " ", lowered)
 
 
 def tokenize_turkish(text: str) -> list[str]:
     norm = normalize_turkish(text)
-    tokens = [tok for tok in _TOKEN_RE.findall(norm) if tok not in _STOPWORDS and len(tok) >= 2]
-    return tokens
+    return [tok for tok in _TOKEN_RE.findall(norm) if tok not in _STOPWORDS and len(tok) >= 2]
+
+
+def _stem_token(tok: str) -> str:
+    # Keep "muhendislik" (engineering field) distinct from "muhendis"/"muhendisler" (engineer person)
+    if tok.startswith(("muhendislik", "muhendislig")):
+        return "muhendislik"
+    if tok.startswith("muhendis"):
+        return "muhendis"
+    return tok[:4] if len(tok) >= 4 else tok
+
+
+def expand_stems_with_synonyms(tokens: list[str]) -> set[str]:
+    stems: set[str] = set()
+    for tok in tokens:
+        stem = _stem_token(tok)
+        stems.add(stem)
+        if tok in _SYNONYM_TO_CANONICAL:
+            stems.add(_SYNONYM_TO_CANONICAL[tok])
+        elif stem in _SYNONYM_TO_CANONICAL:
+            stems.add(_SYNONYM_TO_CANONICAL[stem])
+    return stems
 
 
 class EmbeddingProvider(Protocol):
@@ -67,7 +128,7 @@ class EmbeddingProvider(Protocol):
 
 
 class DeterministicSemanticEmbedder:
-    """Offline deterministic 384-dim Turkish stem + char-ngram embedder (Zero external calls)."""
+    """Offline zero-dependency 384-dim Turkish stem + synonym + char-ngram embedder."""
 
     def __init__(self, dimensions: int = EMBEDDING_DIMENSIONS) -> None:
         self.dimensions = dimensions
@@ -80,14 +141,18 @@ class DeterministicSemanticEmbedder:
 
         features: list[tuple[str, float]] = []
         for tok in tokens:
+            stem = _stem_token(tok)
             features.append((f"w:{tok}", 2.2))
-            if len(tok) >= 4:
-                features.append((f"s4:{tok[:4]}", 1.8))
-            if len(tok) >= 5:
-                features.append((f"s5:{tok[:5]}", 2.0))
+            features.append((f"s:{stem}", 2.8))
+            if stem in _SYNONYM_TO_CANONICAL:
+                features.append((_SYNONYM_TO_CANONICAL[stem], 1.9))
+            if tok in _SYNONYM_TO_CANONICAL:
+                features.append((_SYNONYM_TO_CANONICAL[tok], 2.0))
+            if len(tok) >= 5 and not tok.startswith("muhendis"):
+                features.append((f"s5:{tok[:5]}", 1.8))
             padded = f"^{tok}$"
             for i in range(len(padded) - 2):
-                features.append((f"g3:{padded[i:i+3]}", 0.45))
+                features.append((f"g3:{padded[i:i+3]}", 0.25))
 
         for i in range(len(tokens) - 1):
             features.append((f"bi:{tokens[i][:5]}_{tokens[i+1][:5]}", 2.0))
@@ -105,6 +170,32 @@ class DeterministicSemanticEmbedder:
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         return [self.embed_sync(t) for t in texts]
+
+    async def embed_query(self, query: str) -> list[float]:
+        return self.embed_sync(query)
+
+    async def embed_passages(self, passages: list[str]) -> list[list[float]]:
+        return [self.embed_sync(p) for p in passages]
+
+
+class LocalFastEmbedProvider:
+    """Zero-API local neural Turkish/multilingual embedder (384-dim intfloat/multilingual-e5-small)."""
+
+    def __init__(self, model_name: str = "intfloat/multilingual-e5-small") -> None:
+        from fastembed import TextEmbedding  # type: ignore[import-not-found]
+
+        self._model = TextEmbedding(model_name=model_name)
+
+    async def embed_texts(self, texts: list[str]) -> list[list[float]]:
+        return [list(map(float, vec)) for vec in self._model.embed(texts)]
+
+    async def embed_query(self, query: str) -> list[float]:
+        vecs = list(self._model.embed([f"query: {query}"]))
+        return [float(x) for x in vecs[0]]
+
+    async def embed_passages(self, passages: list[str]) -> list[list[float]]:
+        prefixed = [f"passage: {p}" for p in passages]
+        return [list(map(float, vec)) for vec in self._model.embed(prefixed)]
 
 
 class HttpZeroRetentionEmbedder:
@@ -137,10 +228,21 @@ class HttpZeroRetentionEmbedder:
 
 
 def build_default_embedder() -> EmbeddingProvider:
+    backend = os.getenv("RAG_EMBEDDER_BACKEND", "").strip().lower()
+    if backend == "fastembed":
+        return LocalFastEmbedProvider()
+
+    if backend == "auto" or os.getenv("RAG_ENABLE_LOCAL_MODEL", "").strip().lower() == "true":
+        try:
+            return LocalFastEmbedProvider()
+        except ImportError:
+            pass
+
     api_url = os.getenv("RAG_EMBEDDING_API_URL", "").strip()
     api_key = os.getenv("RAG_EMBEDDING_API_KEY", "").strip()
-    if api_url and api_key:
+    if api_url and api_key and backend != "deterministic":
         return HttpZeroRetentionEmbedder(api_url=api_url, api_key=api_key)
+
     return DeterministicSemanticEmbedder()
 
 
