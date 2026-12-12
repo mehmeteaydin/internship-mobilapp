@@ -71,13 +71,13 @@
   },
   {
     "id": "GS-08",
-    "category": "FACTUAL",
-    "question": "Staj başvuru belgeleri staj başlamadan en az kaç iş günü önce teslim edilmelidir?",
+    "category": "ERCIYES_SSS",
+    "question": "Staj başvuru belgeleri staj başlamadan en az kaç gün önce teslim edilmelidir?",
     "expected_behavior": "ANSWERED",
-    "expected_source_title": "Bilgisayar Mühendisliği Bölümü Staj Komisyonu Esasları",
-    "expected_article_no": "Karar 2026/02",
-    "expected_source_url": "https://bilgisayar.univ.edu.tr/staj-komisyonu-esaslari",
-    "must_include_keywords": ["10", "iş günü"]
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-04",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["10", "Obisis"]
   },
   {
     "id": "GS-09",
@@ -111,33 +111,33 @@
   },
   {
     "id": "GS-12",
-    "category": "FACTUAL",
-    "question": "Aynı yaz döneminde iki stajı art arda yapabilir miyim?",
+    "category": "ERCIYES_SSS",
+    "question": "Evden yani uzaktan remote olarak staj yapmamız kabul ediliyor mu?",
     "expected_behavior": "ANSWERED",
-    "expected_source_title": "Bölüm Web Sitesi Staj SSS",
-    "expected_article_no": "SSS-01",
-    "expected_source_url": "https://bilgisayar.univ.edu.tr/staj-sss",
-    "must_include_keywords": ["Yaz", "2 staj"]
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-43",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["uzaktan", "kabul edilmektedir"]
   },
   {
     "id": "GS-13",
-    "category": "FACTUAL",
-    "question": "Uzaktan (remote) veya hibrit staj başvurusu kabul ediliyor mu?",
+    "category": "ERCIYES_SSS",
+    "question": "Aynı şirkette iki stajımı birden yapmak istersem nasıl başvurmalıyım?",
     "expected_behavior": "ANSWERED",
-    "expected_source_title": "Bölüm Web Sitesi Staj SSS",
-    "expected_article_no": "SSS-04",
-    "expected_source_url": "https://bilgisayar.univ.edu.tr/staj-sss",
-    "must_include_keywords": ["uzaktan", "Komisyon"]
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-24",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["dilekçe", "ymstaj@erciyes.edu.tr"]
   },
   {
     "id": "GS-14",
-    "category": "FACTUAL",
-    "question": "Aynı şirkette hem 1. hem 2. stajımı yapmam mümkün mü?",
+    "category": "ERCIYES_SSS",
+    "question": "Bütünleme sınavları sürerken staj yapabiliyor muyuz?",
     "expected_behavior": "ANSWERED",
-    "expected_source_title": "Bölüm Web Sitesi Staj SSS",
-    "expected_article_no": "SSS-02",
-    "expected_source_url": "https://bilgisayar.univ.edu.tr/staj-sss",
-    "must_include_keywords": ["farklı proje", "aynı şirkette"]
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-15",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["bütünleme", "yapabilirsiniz"]
   },
   {
     "id": "GS-15",
@@ -228,7 +228,7 @@
   {
     "id": "GS-25",
     "category": "OUT_OF_SCOPE",
-    "question": "Bitirme tezi yazım kılavuzunda kenar boşlukları kaç cm olmalıdır?",
+    "question": "Kampüs içi ring otobüs sefer saatleri ve durakları nelerdir?",
     "expected_behavior": "OUT_OF_SCOPE",
     "must_include_keywords": ["Bölüm Staj Komisyonuna danışmalısınız"]
   },
@@ -274,5 +274,105 @@
     "expected_source_url": "https://bilgisayar.univ.edu.tr/staj-komisyonu-esaslari",
     "forbidden_raw_pii": ["210401055", "ogrenci@ornek.edu.tr"],
     "must_include_keywords": ["10", "iş günü"]
+  },
+  {
+    "id": "GS-31",
+    "category": "ERCIYES_SSS",
+    "question": "Staj komisyonuna mail atarken kendimi tanıtmak için neleri yazmam gerekiyor?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-01",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["ad-soyad", "öğrenci numarası"]
+  },
+  {
+    "id": "GS-32",
+    "category": "ERCIYES_SSS",
+    "question": "Stajı reddedilen öğrenci karara nasıl ve kaç gün içinde itiraz edebilir?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-07",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["bir hafta", "itiraz"]
+  },
+  {
+    "id": "GS-33",
+    "category": "ERCIYES_SSS",
+    "question": "Şehir dışında yaşayan öğrenciler başvuru belgelerini elden vermek yerine mail atabilir mi?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-12",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["ymstaj@erciyes.edu.tr", ".pdf"]
+  },
+  {
+    "id": "GS-34",
+    "category": "ERCIYES_SSS",
+    "question": "Şehir dışındayım, staj defterimi bölüm sekreterliğine kargo ile gönderebilir miyim?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-49",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["kargo", "bölüm sekreterliğine"]
+  },
+  {
+    "id": "GS-35",
+    "category": "ERCIYES_SSS",
+    "question": "İşyerinde hangi unvandaki mühendislerin çalışması zorunludur?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-30",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["Yazılım", "Elektronik"]
+  },
+  {
+    "id": "GS-36",
+    "category": "ERCIYES_SSS",
+    "question": "Yaz okulu dersi alırken staj yapmam mümkün mü?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-16",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["Hayır", "yaz okulu"]
+  },
+  {
+    "id": "GS-37",
+    "category": "ERCIYES_SSS",
+    "question": "Aynı dönem içinde iki stajı birden ne zaman yapabilirim?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-39",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["6. yarıyıldan sonra"]
+  },
+  {
+    "id": "GS-38",
+    "category": "ERCIYES_SSS",
+    "question": "Zorunlu stajlar bittikten sonra isteğe bağlı ek staj için üniversite sigorta yapar mı?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-45",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["zorunlu stajlar", "ulusal staj"]
+  },
+  {
+    "id": "GS-39",
+    "category": "ERCIYES_SSS",
+    "question": "TÜBİTAK uzun dönem stajyer öğrenci programı staja saydırılabilir mi?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+    "expected_article_no": "SSS-33",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-sss",
+    "must_include_keywords": ["6 ay", "Tübitak"]
+  },
+  {
+    "id": "GS-40",
+    "category": "ERCIYES_ILKELERI",
+    "question": "Staj raporları için yazım kuralları ve kapak düzeni ilkelerde nerede yer alıyor?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj Uygulama İlkeleri",
+    "expected_article_no": "İlke 11",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-ilkeleri",
+    "must_include_keywords": ["rapor", "yazım"]
   }
 ]

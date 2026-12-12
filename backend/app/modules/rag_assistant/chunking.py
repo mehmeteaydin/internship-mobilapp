@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 SECTION_HEADING_RE = re.compile(
-    r"^##\s+(?P<article>(?:Madde\s+\d+|Karar\s+\d{4}/\d+|SSS-\d+))\s*(?:[—\-:]\s*(?P<title>.+))?$",
+    r"^##\s+(?P<article>(?:Madde\s+\d+|Karar\s+\d{4}/\d+|SSS-\d+|İlke\s+\d+))\s*(?:[—\-:]\s*(?P<title>.+))?$",
     re.MULTILINE,
 )
 
@@ -22,8 +22,8 @@ def compute_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def chunk_source_markdown(source_id: str, raw_content: str, max_chars: int = 1200) -> list[DocumentChunk]:
-    """Splits official markdown into article-aligned chunks preserving article numbers."""
+def chunk_source_markdown(source_id: str, raw_content: str, max_chars: int = 1600) -> list[DocumentChunk]:
+    """Splits official markdown into article-aligned chunks preserving article numbers & FAQ titles."""
     text = raw_content.strip()
     matches = list(SECTION_HEADING_RE.finditer(text))
     if not matches:
@@ -44,10 +44,11 @@ def chunk_source_markdown(source_id: str, raw_content: str, max_chars: int = 120
         start = match.end()
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
         body = text[start:end].strip()
-        combined = f"{article_no} — {heading_title}\n{body}".strip() if heading_title else f"{article_no}\n{body}".strip()
+        header_line = f"{article_no} — {heading_title}" if heading_title else article_no
+        combined = f"{header_line}\n{body}".strip()
 
+        slug = re.sub(r"[^a-zA-Z0-9]+", "-", article_no.lower()).strip("-")
         if len(combined) <= max_chars:
-            slug = re.sub(r"[^a-zA-Z0-9]+", "-", article_no.lower()).strip("-")
             chunks.append(
                 DocumentChunk(
                     chunk_id=f"{source_id}:{slug}",
@@ -57,13 +58,13 @@ def chunk_source_markdown(source_id: str, raw_content: str, max_chars: int = 120
                 )
             )
         else:
-            paragraphs = [p.strip() for p in combined.split("\n\n") if p.strip()]
+            # Split long sections on newline boundaries while keeping header_line on every part
+            lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
             part_no = 1
-            buffer = ""
-            for para in paragraphs:
-                candidate = f"{buffer}\n\n{para}".strip() if buffer else para
-                if len(candidate) > max_chars and buffer:
-                    slug = re.sub(r"[^a-zA-Z0-9]+", "-", article_no.lower()).strip("-")
+            buffer = header_line
+            for line in lines:
+                candidate = f"{buffer}\n{line}"
+                if len(candidate) > max_chars and buffer != header_line:
                     chunks.append(
                         DocumentChunk(
                             chunk_id=f"{source_id}:{slug}-p{part_no}",
@@ -73,11 +74,10 @@ def chunk_source_markdown(source_id: str, raw_content: str, max_chars: int = 120
                         )
                     )
                     part_no += 1
-                    buffer = f"{article_no} ({heading_title})\n{para}".strip()
+                    buffer = f"{header_line}\n{line}"
                 else:
                     buffer = candidate
             if buffer:
-                slug = re.sub(r"[^a-zA-Z0-9]+", "-", article_no.lower()).strip("-")
                 chunks.append(
                     DocumentChunk(
                         chunk_id=f"{source_id}:{slug}-p{part_no}",
