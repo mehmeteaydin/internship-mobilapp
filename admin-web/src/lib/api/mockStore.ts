@@ -331,18 +331,33 @@ export const mockStore: MockStoreState = {
       archived_at: null,
     },
     {
-      id: "src-sss-2026",
-      source_title: "Bölüm Web Sitesi Staj SSS",
-      source_url: "https://bilgisayar.univ.edu.tr/staj-sss",
+      id: "src-erciyes-ym-ilkeleri",
+      source_title: "Erciyes Üniversitesi Yazılım Mühendisliği Staj Uygulama İlkeleri",
+      source_url: "https://ym.erciyes.edu.tr/tr/staj-ilkeleri",
+      source_type: "COMMITTEE_RULE",
+      priority: 2,
+      published_at: "2026-12-12T00:00:00Z",
+      source_version: "2026.12",
+      content_hash: "e1d2c3b4a5f6071823456789abcdef01",
+      status: "ACTIVE",
+      uploaded_by: "komisyon.admin@univ.edu.tr",
+      created_at: "2026-12-12T19:30:00Z",
+      updated_at: "2026-12-12T19:30:00Z",
+      archived_at: null,
+    },
+    {
+      id: "src-erciyes-ym-sss",
+      source_title: "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+      source_url: "https://ym.erciyes.edu.tr/tr/staj-sss",
       source_type: "FAQ",
       priority: 3,
-      published_at: "2026-10-20T00:00:00Z",
-      source_version: "2026.1",
+      published_at: "2026-12-12T00:00:00Z",
+      source_version: "2026.12",
       content_hash: "c3d4e5f6071823456789abcdef012345",
       status: "ACTIVE",
       uploaded_by: "komisyon.admin@univ.edu.tr",
-      created_at: "2026-11-24T09:15:00Z",
-      updated_at: "2026-11-24T09:15:00Z",
+      created_at: "2026-12-12T19:30:00Z",
+      updated_at: "2026-12-12T19:30:00Z",
       archived_at: null,
     },
   ],
@@ -452,6 +467,28 @@ export const mockStore: MockStoreState = {
         conflict_detected: false,
         redirect_target: "TRANSCRIPT_ANALYSIS",
         pii_masked: false,
+      };
+    }
+    if (lower.includes("uzaktan") || lower.includes("remote") || lower.includes("evden")) {
+      return {
+        status: "ANSWERED",
+        answer:
+          "Evet, bölümümüzde uzaktan (remote) staj kabul edilmektedir.\n\n(Kaynak: Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS, SSS-43 — https://ym.erciyes.edu.tr/tr/staj-sss)",
+        citations: [
+          {
+            source_id: "src-erciyes-ym-sss",
+            source_title: "Erciyes Üniversitesi Yazılım Mühendisliği Staj SSS",
+            article_no: "SSS-43",
+            source_url: "https://ym.erciyes.edu.tr/tr/staj-sss",
+            priority: 3,
+            source_version: "2026.12",
+          },
+        ],
+        conflict_detected: false,
+        redirect_target: null,
+        pii_masked: false,
+        matched_question: "Uzaktan (remote) staj yapabilir miyim?",
+        match_score: 0.89,
       };
     }
     if (lower.includes("sgk") || lower.includes("sigorta")) {

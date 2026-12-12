@@ -69,6 +69,23 @@ export function RagKnowledgePage() {
     }
   };
 
+  const handleOfficialSync = async (preset: "staj_sss" | "staj_ilkeleri") => {
+    setErr(null);
+    try {
+      const res = await adminApi.syncRagSourceUrl(preset);
+      const label = preset === "staj_sss" ? "Erciyes Staj SSS" : "Erciyes Staj İlkeleri";
+      setMsg(
+        res.changed
+          ? `${label} güncellendi (${res.parsed_items} başlık). Reindex kuyruğa alındı.`
+          : `${label} kontrol edildi (${res.parsed_items} başlık); içerik zaten güncel.`
+      );
+      await sourcesQuery.refetch();
+      await jobsQuery.refetch();
+    } catch (e) {
+      setErr(formatApiError(e));
+    }
+  };
+
   const handleAsk = async () => {
     setErr(null);
     try {
@@ -85,16 +102,24 @@ export function RagKnowledgePage() {
       {err && <Alert variant="danger">{err}</Alert>}
 
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <div>
             <CardTitle>Resmî RAG Bilgi Tabanı (`rag_sources`)</CardTitle>
             <CardDescription>
-              Öncelik sırası: 1 = Yönerge, 2 = Komisyon Esasları, 3 = Web SSS. Transkript verisine erişim yoktur.
+              Öncelik sırası: 1 = Yönerge, 2 = Komisyon Esasları / Erciyes İlkeleri, 3 = Erciyes Staj SSS.
             </CardDescription>
           </div>
-          <Button onClick={handleTriggerReindex}>
-            <RefreshCw className="h-4 w-4" /> Manuel Reindex Başlat (`202`)
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" onClick={() => handleOfficialSync("staj_sss")}>
+              <RefreshCw className="h-4 w-4" /> Erciyes Staj SSS Senkronize Et
+            </Button>
+            <Button variant="outline" onClick={() => handleOfficialSync("staj_ilkeleri")}>
+              <RefreshCw className="h-4 w-4" /> Staj İlkeleri Senkronize Et
+            </Button>
+            <Button onClick={handleTriggerReindex}>
+              <RefreshCw className="h-4 w-4" /> Manuel Reindex Başlat (`202`)
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 rounded-lg border bg-slate-50 p-4 md:grid-cols-3">
@@ -274,13 +299,21 @@ export function RagKnowledgePage() {
           </div>
           {askResult && (
             <div className="space-y-2 rounded-lg border bg-slate-50 p-4 text-sm">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={askResult.conflict_detected ? "warning" : "info"}>{askResult.status}</Badge>
+                {askResult.match_score != null && (
+                  <Badge variant="outline">Skor: {(askResult.match_score * 100).toFixed(0)}%</Badge>
+                )}
                 {askResult.pii_masked && <Badge variant="warning">PII Maskelendi</Badge>}
                 {askResult.redirect_target && (
                   <Badge variant="outline">Yönlendirme: {askResult.redirect_target}</Badge>
                 )}
               </div>
+              {askResult.matched_question && (
+                <div className="rounded border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-900">
+                  <strong>Eşleşen Resmî SSS Sorusu:</strong> {askResult.matched_question}
+                </div>
+              )}
               <p className="whitespace-pre-line text-slate-800">{askResult.answer}</p>
               {askResult.citations.length > 0 && (
                 <div className="space-y-1 pt-2">

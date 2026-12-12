@@ -3,8 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SourceType = Literal["DIRECTIVE", "COMMITTEE_RULE", "FAQ"]
 JobStatus = Literal["QUEUED", "RUNNING", "SUCCEEDED", "FAILED", "CANCELLED"]
@@ -15,6 +14,7 @@ AssistantStatus = Literal[
     "ELIGIBILITY_REDIRECT",
     "PROMPT_INJECTION_BLOCKED",
 ]
+SyncPreset = Literal["staj_sss", "staj_ilkeleri"]
 
 
 class ErrorEnvelope(BaseModel):
@@ -91,6 +91,28 @@ class RagReindexJobResponse(BaseModel):
     result_summary: dict[str, Any] | None = None
 
 
+class RagUrlSyncRequest(BaseModel):
+    preset: SyncPreset | None = None
+    url: str | None = None
+    source_title: str | None = Field(default=None, min_length=3, max_length=255)
+    source_type: SourceType | None = None
+    priority: int | None = Field(default=None, ge=1, le=3)
+    auto_reindex: bool = True
+
+    @model_validator(mode="after")
+    def validate_target(self) -> RagUrlSyncRequest:
+        if self.preset is None and not (self.url and self.url.strip()):
+            raise ValueError("preset veya url alanlarından biri zorunludur.")
+        return self
+
+
+class RagUrlSyncResponse(BaseModel):
+    source: RagSourceResponse
+    changed: bool
+    parsed_items: int
+    reindex_job: RagReindexJobResponse | None = None
+
+
 class AssistantAskRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=1500)
 
@@ -111,3 +133,5 @@ class AssistantAskResponse(BaseModel):
     conflict_detected: bool = False
     redirect_target: str | None = None
     pii_masked: bool = False
+    matched_question: str | None = None
+    match_score: float | None = None

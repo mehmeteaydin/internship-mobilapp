@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -13,7 +12,7 @@ GOLDEN_CASES = json.loads(GOLDEN_SET_PATH.read_text(encoding="utf-8"))
 
 @pytest.mark.asyncio
 async def test_golden_set_count_meets_minimum_threshold() -> None:
-    assert 25 <= len(GOLDEN_CASES) <= 40
+    assert len(GOLDEN_CASES) >= 35
 
 
 @pytest.mark.asyncio
@@ -44,6 +43,9 @@ async def test_golden_set_end_to_end(rag_db_env, client) -> None:
             assert case["expected_source_title"] in titles, f"{case['id']} missing source title in {titles}"
             assert case["expected_article_no"] in articles, f"{case['id']} missing article in {articles}"
             assert case["expected_source_url"] in urls, f"{case['id']} missing url in {urls}"
+
+            if case["expected_article_no"].startswith("SSS-"):
+                assert body["matched_question"], f"{case['id']} should expose matched_question for SSS match"
 
         if expected == "CONFLICT_DETECTED":
             assert body["conflict_detected"] is True
