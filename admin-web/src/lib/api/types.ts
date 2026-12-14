@@ -102,6 +102,10 @@ export interface DocumentTemplateRecord {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  file_format?: string;
+  is_fillable?: boolean;
+  supports_pdf_overlay?: boolean;
+  category?: string;
 }
 
 export interface RagSourceRecord {
@@ -119,6 +123,10 @@ export interface RagSourceRecord {
   created_at: string;
   updated_at: string;
   archived_at: string | null;
+  file_format?: string;
+  is_fillable?: boolean;
+  supports_pdf_overlay?: boolean;
+  category?: string;
 }
 
 export interface RagReindexJobRecord {

@@ -156,6 +156,25 @@ async def list_public_active_templates(
     return [DocumentTemplateResponse.model_validate(item) for item in items if item.is_active]
 
 
+@public_documents_router.get("/templates/{template_id}/download")
+async def download_public_active_template(
+    template_id: str,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_request_settings),
+) -> Response:
+    """Allow anonymous download of verified active non-archived official templates."""
+    service = DocumentGeneratorService(db, settings)
+    _, data, filename, media_type = await service.download_public_active_template(template_id)
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @public_documents_router.post("/generate")
 async def generate_document(
     payload: DocumentGenerateRequest,
