@@ -86,7 +86,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert alias_cnt >= 6
         assert period_cnt == 9
         assert day_cnt == 8
-        assert tpl_cnt == 1
+        assert tpl_cnt == 2
         assert yz108 is not None and yz108.course_type == "ISG1"
     finally:
         await engine.dispose()
