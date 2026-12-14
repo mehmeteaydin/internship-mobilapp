@@ -20,6 +20,8 @@ from app.modules.doc_generator.renderer import (  # noqa: E402
     DEFAULT_TEMPLATE_KEY,
     ERCIYES_CONTROL_FORM_KEY,
     ERCIYES_MANDATORY_FORM_KEY,
+    ERCIYES_MANDATORY_REQUIRED_PLACEHOLDERS,
+    OPTIONAL_PLACEHOLDERS,
     REQUIRED_PLACEHOLDERS,
     compute_sha256_prefixed,
     convert_docx_bytes_to_pdf_tmpfs,
@@ -30,7 +32,7 @@ from app.modules.doc_generator.renderer import (  # noqa: E402
     validate_template_placeholders,
 )
 
-OFFICIAL_DOCX_PATH = REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx"
+OFFICIAL_DOCX_PATH = REPO_ROOT / "assets" / "templates" / "erciyes_zorunlu_staj_formu_template.docx"
 SCHEMA_PATH = REPO_ROOT / "assets" / "templates" / "template_placeholders_schema.json"
 
 
@@ -38,6 +40,27 @@ def _make_docx_bytes(paragraphs: list[str]) -> bytes:
     doc = Document()
     for text in paragraphs:
         doc.add_paragraph(text)
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def _make_default_template_docx_bytes() -> bytes:
+    doc = Document()
+    doc.sections[0].header.paragraphs[0].text = "Sürüm: {{rule_version}}"
+    doc.sections[0].footer.paragraphs[0].text = "Başvuru Tarihi: {{application_date}}"
+    doc.add_paragraph("Öğrenci: {{student_name}}")
+    doc.add_paragraph("Notlar: {{notes}}")
+
+    table_fields = sorted(
+        (REQUIRED_PLACEHOLDERS | OPTIONAL_PLACEHOLDERS)
+        - {"rule_version", "application_date", "student_name", "notes"}
+    )
+    table = doc.add_table(rows=len(table_fields), cols=2)
+    for row_idx, key in enumerate(table_fields):
+        table.cell(row_idx, 0).text = key
+        table.cell(row_idx, 1).text = f"{{{{{key}}}}}"
+
     buf = io.BytesIO()
     doc.save(buf)
     return buf.getvalue()
@@ -76,11 +99,11 @@ def test_official_template_schema_extraction_and_sha256() -> None:
     template_bytes = OFFICIAL_DOCX_PATH.read_bytes()
 
     found = extract_docx_placeholders(template_bytes)
-    validate_template_placeholders(found, template_key=DEFAULT_TEMPLATE_KEY)
+    validate_template_placeholders(found, template_key=ERCIYES_MANDATORY_FORM_KEY)
 
     expected_required = set(schema["required_placeholders"])
     expected_optional = set(schema["optional_placeholders"])
-    assert expected_required == REQUIRED_PLACEHOLDERS
+    assert expected_required == ERCIYES_MANDATORY_REQUIRED_PLACEHOLDERS
     assert expected_required.issubset(set(found))
     assert set(found).issubset(expected_required | expected_optional)
 
@@ -137,7 +160,7 @@ def test_split_run_placeholder_rendering_preserves_clean_text() -> None:
 def test_official_template_renders_all_sections_and_converts_to_pdf_zero_retention(
     tmp_path: Path,
 ) -> None:
-    template_bytes = OFFICIAL_DOCX_PATH.read_bytes()
+    template_bytes = _make_default_template_docx_bytes()
     values = _sample_values()
 
     rendered_docx = render_docx_bytes(template_bytes, values)
