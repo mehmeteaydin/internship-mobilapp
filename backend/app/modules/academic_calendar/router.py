@@ -30,6 +30,10 @@ public_docs_dates_router = APIRouter(
     prefix="/api/v1/documents",
     tags=["documents"],
 )
+public_calendar_router = APIRouter(
+    prefix="/api/v1",
+    tags=["academic-calendar"],
+)
 
 router = APIRouter()
 
@@ -154,6 +158,34 @@ async def delete_calendar_day(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@public_calendar_router.get(
+    "/academic-periods",
+    response_model=list[AcademicPeriodResponse],
+)
+async def list_public_academic_periods(
+    academic_year: str | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> list[AcademicPeriodResponse]:
+    """Return active academic periods for student/mobile clients without admin auth."""
+    service = AcademicCalendarService(db)
+    items = await service.list_periods(academic_year=academic_year)
+    return [AcademicPeriodResponse.model_validate(item) for item in items]
+
+
+@public_calendar_router.get(
+    "/calendar-days",
+    response_model=list[CalendarDayResponse],
+)
+async def list_public_calendar_days(
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    db: AsyncSession = Depends(get_db),
+) -> list[CalendarDayResponse]:
+    """Return configured holiday/calendar days for student/mobile clients without admin auth."""
+    service = AcademicCalendarService(db)
+    items = await service.list_calendar_days(year=year)
+    return [CalendarDayResponse.model_validate(item) for item in items]
+
+
 @public_docs_dates_router.post("/calculate-dates", response_model=CalculateDatesResponse)
 async def calculate_internship_dates_endpoint(
     payload: CalculateDatesRequest,
@@ -165,4 +197,5 @@ async def calculate_internship_dates_endpoint(
 
 router.include_router(admin_periods_router)
 router.include_router(admin_days_router)
+router.include_router(public_calendar_router)
 router.include_router(public_docs_dates_router)
