@@ -1,0 +1,207 @@
+import 'package:flutter/material.dart';
+import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
+import 'package:staj_yardimcisi/core/models/internship_models.dart';
+import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
+import 'package:staj_yardimcisi/core/widgets/section_card.dart';
+import 'package:staj_yardimcisi/core/widgets/status_badge.dart';
+
+/// v3.1.0 standart uygunluk matrisi, İSG geçerlilik kuralları ve akış özeti.
+class RulesMatrixView extends StatelessWidget {
+  const RulesMatrixView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const matrix = ErciyesMockData.standardMatrix;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: ErciyesColors.reviewBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: ErciyesColors.reviewFg.withAlpha(70)),
+          ),
+          child: const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.gavel_rounded, color: ErciyesColors.reviewFg),
+              SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Aktif İstisna: Komisyon Kararı No: 2026/01',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: ErciyesColors.reviewFg,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Yalnızca İSG-1 (YZ 108) geçmiş 2. sınıf yaz stajı (Y2_SUM) başvuruları Komisyon tarafından özel incelemeye alınır.',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: ErciyesColors.reviewFg,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          title: 'Standart Profil Matrisi (v3.1.0)',
+          child: Column(
+            children: [
+              for (var i = 0; i < matrix.length; i++) ...[
+                _MatrixRowCard(row: matrix[i]),
+                if (i < matrix.length - 1) const SizedBox(height: 10),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        const SectionCard(
+          title: 'İSG Geçerlilik Politikaları',
+          child: Column(
+            children: [
+              _PolicyTile(
+                title: 'İSG-1 (YZ 108) · 2 Akademik Yıl',
+                body:
+                    'Güz döneminde geçilirse aynı akademik yıl sömestrde, Bahar döneminde geçilirse aynı yıl yazında başlar; takip eden akademik yılın yaz sonunda sona erer.',
+                icon: Icons.looks_one_outlined,
+              ),
+              SizedBox(height: 10),
+              _PolicyTile(
+                title: 'İSG-2 (YZ 310) · Süresiz (İleriye Dönük)',
+                body:
+                    'Geçildiği dönemden sonraki ilk uygun staj döneminden itibaren süresiz geçerlilik sağlar; geriye dönük stajlar için kullanılamaz.',
+                icon: Icons.looks_two_outlined,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MatrixRowCard extends StatelessWidget {
+  const _MatrixRowCard({required this.row});
+
+  final RuleMatrixRowModel row;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: ErciyesColors.surfaceSoft,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: ErciyesColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  row.profileLabel,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              StatusBadge.eligibility(row.overallStatus, compact: true),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in row.periods)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: ErciyesColors.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: ErciyesColors.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${p.periodId}: ',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: ErciyesColors.inkPrimary,
+                        ),
+                      ),
+                      StatusBadge.eligibility(p.status, compact: true),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PolicyTile extends StatelessWidget {
+  const _PolicyTile({
+    required this.title,
+    required this.body,
+    required this.icon,
+  });
+
+  final String title;
+  final String body;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: ErciyesColors.surfaceSoft,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: ErciyesColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: ErciyesColors.infoBg,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Icon(icon, size: 19, color: ErciyesColors.crestBlue),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleSmall),
+                const SizedBox(height: 3),
+                Text(body, style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

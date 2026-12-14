@@ -1,0 +1,54 @@
+{
+  "template_key": "erciyes_mandatory_internship_form",
+  "name": "Erciyes Zorunlu Staj Formu (Resmî Şablon)",
+  "version": "3.1.0",
+  "file_name": "erciyes_zorunlu_staj_formu_template.docx",
+  "required_placeholders": [
+    "student_name",
+    "student_no",
+    "academic_year",
+    "email",
+    "phone",
+    "address",
+    "work_days",
+    "weekly_work_days",
+    "company_name",
+    "company_address",
+    "company_activity_area",
+    "company_phone",
+    "company_email",
+    "start_date",
+    "end_date",
+    "supervisor_name",
+    "supervisor_title",
+    "supervisor_email",
+    "supervisor_phone"
+  ],
+  "optional_placeholders": [],
+  "locations": {
+    "paragraphs": [
+      "work_days"
+    ],
+    "tables": [
+      "student_name",
+      "student_no",
+      "academic_year",
+      "email",
+      "phone",
+      "address",
+      "company_name",
+      "company_address",
+      "company_activity_area",
+      "company_phone",
+      "company_email",
+      "start_date",
+      "end_date",
+      "work_days",
+      "weekly_work_days",
+      "supervisor_name",
+      "supervisor_title",
+      "supervisor_email",
+      "supervisor_phone"
+    ]
+  }
+}
