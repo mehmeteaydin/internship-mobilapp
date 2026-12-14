@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.modules.rules_engine.schemas import (
+    ActiveProfile,
+    CourseTerm,
+    CourseType,
+    EligibilityStatus,
+    PeriodEvaluation,
+)
+
+ConfidenceLevel = Literal["HIGH", "MEDIUM", "LOW"]
+TranscriptSourceFormat = Literal["E_DEVLET", "OBS", "UNKNOWN"]
+
+
+class CourseAliasMatch(BaseModel):
+    course_type: CourseType
+    course_code: str
+    course_name_alias: str = ""
+
+
+class CourseSnapshot(BaseModel):
+    detected: bool = False
+    course_code: str | None = None
+    course_name: str | None = None
+    grade: str | None = None
+    passed_academic_year_index: int | None = Field(default=None, ge=1, le=10)
+    passed_term: CourseTerm | None = None
+    term_label: str | None = None
+    confidence: ConfidenceLevel = "LOW"
+    retake_detected: bool = False
+    retake_note: str | None = None
+
+
+class TranscriptSnapshot(BaseModel):
+    current_class_year: int = Field(default=1, ge=1, le=10)
+    class_year_confidence: ConfidenceLevel = "LOW"
+    isg1: CourseSnapshot = Field(default_factory=CourseSnapshot)
+    isg2: CourseSnapshot = Field(default_factory=CourseSnapshot)
+    only_internship_remaining: bool = False
+
+
+class TranscriptAnalyzeResponse(BaseModel):
+    source_format: TranscriptSourceFormat
+    parser_snapshot: TranscriptSnapshot
+    analysis_hash: str
+    transcript_analysis_token: str
+    token_expires_in_seconds: int
+    requires_student_confirmation: bool = True
+    low_confidence_fields: list[str]
+    warnings: list[str]
+
+
+class EligibilityEvaluateRequest(BaseModel):
+    parser_snapshot: TranscriptSnapshot
+    confirmed_snapshot: TranscriptSnapshot
+    transcript_analysis_token: str = Field(min_length=10)
+    student_confirmed: bool
+    assume_in_progress_passed: bool = False
+    target_periods: list[str] | None = None
+
+
+class EligibilityEvaluateResponse(BaseModel):
+    rule_set_id: str
+    rule_version: str
+    overall_status: EligibilityStatus
+    active_profile: ActiveProfile
+    student_confirmed: bool
+    student_declared: bool
+    modified_fields: list[str]
+    declaration_badge: str | None = None
+    document_authorized: bool
+    document_authorization_token: str | None = None
+    document_token_expires_in_seconds: int | None = None
+    eligible_period_ids: list[str]
+    periods: list[PeriodEvaluation]
+    assumptions: list[str]
+    warnings: list[str]
+    informational_limits_note: str
+    commission_guidance: str | None = None

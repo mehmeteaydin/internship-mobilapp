@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+from datetime import date as DateType, datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+DocumentOutputFormat = Literal["docx", "pdf"]
+
+_DEFAULT_REQUIRED_FIELDS = (
+    "student_name",
+    "student_no",
+    "department",
+    "class_year",
+    "phone",
+    "email",
+    "address",
+    "period_name",
+    "start_date",
+    "end_date",
+    "work_days",
+    "workday_mode",
+    "company_name",
+    "company_tax_no",
+    "company_phone",
+    "company_address",
+    "supervisor_name",
+)
+
+_ERCIYES_MANDATORY_REQUIRED_FIELDS = (
+    "student_name",
+    "student_no",
+    "academic_year",
+    "email",
+    "phone",
+    "address",
+    "work_days",
+    "company_name",
+    "company_address",
+    "company_activity_area",
+    "company_phone",
+    "company_email",
+    "start_date",
+    "end_date",
+    "supervisor_name",
+    "supervisor_title",
+    "supervisor_email",
+    "supervisor_phone",
+)
+
+
+class DocumentTemplateResponse(BaseModel):
+    """Serialized document_templates record for admin panel and API responses."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    template_key: str
+    name: str
+    version: str
+    file_path: str
+    checksum: str
+    placeholders_json: list[str]
+    is_active: bool
+    uploaded_by: str
+    created_at: datetime
+    updated_at: datetime
+    archived_at: datetime | None = None
+
+
+class DocumentGenerateRequest(BaseModel):
+    """Anonymous student payload for authorized zero-retention DOCX/PDF generation."""
+
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
+
+    document_authorization_token: str | None = None
+    period_id: str = Field(min_length=1, max_length=64)
+    template_key: str = Field(default="internship_application_form", min_length=1, max_length=128)
+    output_format: DocumentOutputFormat = "docx"
+
+    student_name: str = Field(min_length=2, max_length=160)
+    student_no: str = Field(min_length=3, max_length=64)
+    department: str | None = Field(default=None, min_length=2, max_length=160)
+    class_year: int | str | None = None
+    academic_year: str | None = Field(default=None, min_length=4, max_length=32)
+    phone: str | None = Field(default=None, min_length=5, max_length=64)
+    email: str | None = Field(default=None, min_length=3, max_length=255)
+    address: str | None = Field(default=None, min_length=3, max_length=500)
+
+    period_name: str | None = Field(default=None, min_length=2, max_length=160)
+    start_date: DateType | None = None
+    end_date: DateType | None = None
+    work_days: int | None = Field(default=None, ge=1, le=120)
+    workday_mode: str | None = Field(default=None, min_length=1, max_length=64)
+    weekly_work_days: int | str | None = None
+
+    company_name: str | None = Field(default=None, min_length=2, max_length=200)
+    company_tax_no: str | None = Field(default=None, min_length=5, max_length=64)
+    company_activity_area: str | None = Field(default=None, min_length=2, max_length=200)
+    company_phone: str | None = Field(default=None, min_length=5, max_length=64)
+    company_address: str | None = Field(default=None, min_length=3, max_length=500)
+    company_email: str | None = Field(default=None, max_length=255)
+
+    supervisor_name: str | None = Field(default=None, min_length=2, max_length=160)
+    supervisor_title: str | None = Field(default=None, min_length=2, max_length=160)
+    supervisor_email: str | None = Field(default=None, max_length=255)
+    supervisor_phone: str | None = Field(default=None, min_length=5, max_length=64)
+
+    application_date: DateType | None = None
+    tc_kimlik_masked: str | None = Field(default=None, max_length=32)
+    notes: str | None = Field(default=None, max_length=1000)
+
+    has_previous_internship: bool = False
+    prev_internship_1_company: str | None = Field(default=None, max_length=200)
+    prev_internship_1_days: int | str | None = None
+    prev_internship_2_company: str | None = Field(default=None, max_length=200)
+    prev_internship_2_days: int | str | None = None
+    checklist_docs_completed: bool = True
+    checklist_company_agreement: bool = True
+    checklist_engineer_present: bool = True
+    checklist_rejected_resubmission: bool = False
+    checklist_same_company_approval: bool = False
+
+    @field_validator("class_year", mode="before")
+    @classmethod
+    def _validate_class_year(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            raise ValueError("class_year geçerli bir sınıf değeri olmalıdır")
+        if isinstance(value, int):
+            if not (1 <= value <= 6):
+                raise ValueError("class_year 1 ile 6 arasında olmalıdır")
+            return str(value)
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped or len(stripped) > 32:
+                raise ValueError("class_year boş olamaz ve en fazla 32 karakter olabilir")
+            return stripped
+        raise ValueError("class_year tam sayı veya metin olmalıdır")
+
+    @field_validator("weekly_work_days", "prev_internship_1_days", "prev_internship_2_days", mode="before")
+    @classmethod
+    def _validate_optional_small_int_or_text(cls, value: object) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            raise ValueError("Sayısal alan boolean olamaz")
+        if isinstance(value, int):
+            if value < 0 or value > 120:
+                raise ValueError("Gün sayısı 0 ile 120 arasında olmalıdır")
+            return str(value)
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        raise ValueError("Geçersiz değer biçimi")
+
+    @model_validator(mode="after")
+    def _validate_template_requirements(self) -> DocumentGenerateRequest:
+        if self.start_date is not None and self.end_date is not None and self.end_date < self.start_date:
+            raise ValueError("end_date, start_date değerinden önce olamaz")
+
+        if self.template_key == "internship_application_form":
+            missing = [f for f in _DEFAULT_REQUIRED_FIELDS if getattr(self, f) in (None, "")]
+            if missing:
+                raise ValueError(f"Şablon için zorunlu alanlar eksik: {', '.join(missing)}")
+        elif self.template_key == "erciyes_mandatory_internship_form":
+            missing = [f for f in _ERCIYES_MANDATORY_REQUIRED_FIELDS if getattr(self, f) in (None, "")]
+            if self.weekly_work_days is None and not self.workday_mode:
+                missing.append("weekly_work_days")
+            if missing:
+                raise ValueError(
+                    f"Erciyes zorunlu staj formu için alanlar eksik: {', '.join(missing)}"
+                )
+        return self
