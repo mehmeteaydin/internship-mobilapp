@@ -346,21 +346,40 @@ export const adminApi = {
 
   async uploadTemplate(formData: FormData): Promise<DocumentTemplateRecord> {
     if (USE_MOCK) {
+      const templateKey = String(formData.get("template_key") || "erciyes_mandatory_internship_form");
       const name = String(formData.get("name") || "Yeni Staj Şablonu");
       const version = String(formData.get("version") || "3.2.0");
+      const uploadedFile = formData.get("file");
+      const fileName = uploadedFile instanceof File ? uploadedFile.name : `${name.toLowerCase().replace(/\s+/g, "_")}.docx`;
+      const isPdf = fileName.toLowerCase().endsWith(".pdf");
+      const isFillable = ["internship_application_form", "erciyes_mandatory_internship_form", "erciyes_control_form"].includes(templateKey);
       const tpl: DocumentTemplateRecord = {
         id: `tpl-${Date.now()}`,
-        template_key: "internship_application_form",
+        template_key: templateKey,
         name,
         version,
-        file_path: `assets/templates/${name.toLowerCase().replace(/\s+/g, "_")}.docx`,
+        file_path: `assets/templates/${fileName}`,
         checksum: `sha256:${Math.random().toString(16).slice(2, 18)}`,
-        placeholders_json: ["student_name", "student_no", "start_date", "end_date", "work_days", "company_name"],
+        placeholders_json: isFillable
+          ? ["student_name", "student_no", "start_date", "end_date", "work_days", "company_name"]
+          : [],
         is_active: false,
         uploaded_by: mockStore.admin.email,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
         archived_at: null,
+        file_format: isPdf ? "pdf" : "docx",
+        is_fillable: isFillable,
+        supports_pdf_overlay: templateKey === "erciyes_control_form" && isPdf,
+        category: templateKey.includes("petition")
+          ? "petition"
+          : templateKey.includes("guide")
+            ? "guide"
+            : templateKey.endsWith("_tr")
+              ? "report_tr"
+              : templateKey.endsWith("_en")
+                ? "report_en"
+                : "application_form",
       };
       mockStore.templates.unshift(tpl);
       return tpl;
@@ -406,6 +425,66 @@ export const adminApi = {
 
   getTemplateDownloadUrl(id: string): string {
     return `${API_BASE_URL}/api/v1/admin/templates/${id}/download`;
+  },
+
+  async downloadTemplate(id: string, fallbackFilename: string): Promise<void> {
+    if (USE_MOCK) {
+      const target = mockStore.templates.find((t) => t.id === id);
+      const ext = target?.file_format === "pdf" || target?.file_path.endsWith(".pdf") ? "pdf" : "docx";
+      const blob = new Blob([`Mock template content for ${target?.name ?? fallbackFilename}`], {
+        type: ext === "pdf" ? "application/pdf" : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fallbackFilename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      return;
+    }
+
+    const doFetch = async () =>
+      fetch(`${API_BASE_URL}/api/v1/admin/templates/${id}/download`, {
+        method: "GET",
+        credentials: "include",
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+
+    let res = await doFetch();
+    if (res.status === 401) {
+      const refreshed = await tryRefreshAccessToken();
+      if (refreshed) {
+        res = await doFetch();
+      }
+    }
+    if (!res.ok) {
+      let envelope: ApiErrorEnvelope = {
+        code: `HTTP_${res.status}`,
+        message: "Şablon indirilemedi.",
+      };
+      try {
+        const parsed = (await res.json()) as { error?: ApiErrorEnvelope } | ApiErrorEnvelope;
+        envelope = "error" in parsed && parsed.error ? parsed.error : (parsed as ApiErrorEnvelope);
+      } catch {
+        // non-JSON response
+      }
+      throw new ApiClientError(res.status, envelope);
+    }
+
+    const blob = await res.blob();
+    const contentDisposition = res.headers.get("Content-Disposition") ?? "";
+    const match = /filename="?([^"]+)"?/i.exec(contentDisposition);
+    const filename = match?.[1] || fallbackFilename;
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
   },
 
   // RAG sources & jobs

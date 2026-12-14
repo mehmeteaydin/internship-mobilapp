@@ -27,6 +27,71 @@ DEFAULT_TEMPLATE_KEY = "internship_application_form"
 ERCIYES_MANDATORY_FORM_KEY = "erciyes_mandatory_internship_form"
 ERCIYES_CONTROL_FORM_KEY = "erciyes_control_form"
 
+STATIC_TEMPLATE_CATEGORIES: dict[str, str] = {
+    "erciyes_abroad_petition": "petition",
+    "erciyes_exemption_petition": "petition",
+    "erciyes_report_writing_guide": "guide",
+    "erciyes_report_sample_tr": "report_tr",
+    "erciyes_cover_tr": "report_tr",
+    "erciyes_first_page_tr": "report_tr",
+    "erciyes_second_page_tr": "report_tr",
+    "erciyes_third_page_tr": "report_tr",
+    "erciyes_report_sample_en": "report_en",
+    "erciyes_cover_en": "report_en",
+    "erciyes_first_page_en": "report_en",
+    "erciyes_second_page_en": "report_en",
+    "erciyes_third_page_en": "report_en",
+}
+
+STATIC_REFERENCE_TEMPLATE_KEYS: frozenset[str] = frozenset(STATIC_TEMPLATE_CATEGORIES.keys())
+
+
+def describe_template_metadata(template_key: str, file_path: str) -> dict[str, object]:
+    """Return client-facing format, fillability, PDF overlay, and category metadata."""
+    is_pdf = file_path.lower().endswith(".pdf")
+    is_fillable = template_key not in STATIC_REFERENCE_TEMPLATE_KEYS
+    supports_pdf_overlay = template_key == ERCIYES_CONTROL_FORM_KEY and is_pdf
+    if template_key in STATIC_TEMPLATE_CATEGORIES:
+        category = STATIC_TEMPLATE_CATEGORIES[template_key]
+    elif template_key in {DEFAULT_TEMPLATE_KEY, ERCIYES_MANDATORY_FORM_KEY, ERCIYES_CONTROL_FORM_KEY}:
+        category = "application_form"
+    else:
+        category = "other"
+    return {
+        "file_format": "pdf" if is_pdf else "docx",
+        "is_fillable": is_fillable,
+        "supports_pdf_overlay": supports_pdf_overlay,
+        "category": category,
+    }
+
+
+def validate_static_pdf_template(pdf_bytes: bytes) -> list[str]:
+    """Validate that a static PDF reference document (petition/guide) opens cleanly with PyMuPDF."""
+    if not pdf_bytes or not pdf_bytes.lstrip().startswith(b"%PDF-"):
+        raise ApiError(
+            status_code=415,
+            code="INVALID_PDF_TEMPLATE",
+            message="Geçerli bir PDF belgesi yüklenmelidir.",
+        )
+    try:
+        doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    except Exception as exc:
+        raise ApiError(
+            status_code=415,
+            code="INVALID_PDF_TEMPLATE",
+            message="Geçerli bir PDF belgesi yüklenmelidir.",
+        ) from exc
+    try:
+        if len(doc) < 1:
+            raise ApiError(
+                status_code=415,
+                code="INVALID_PDF_TEMPLATE",
+                message="PDF belgesi en az 1 sayfa içermelidir.",
+            )
+    finally:
+        doc.close()
+    return []
+
 REQUIRED_PLACEHOLDERS: frozenset[str] = frozenset(
     {
         "student_name",
@@ -259,6 +324,16 @@ def validate_template_placeholders(found: list[str], *, template_key: str) -> No
     """Validate that required placeholders exist and no unknown placeholders are present."""
     found_set = set(found)
     unknown = sorted(found_set - ALLOWED_PLACEHOLDERS)
+    if template_key in STATIC_REFERENCE_TEMPLATE_KEYS:
+        if unknown:
+            raise ApiError(
+                status_code=422,
+                code="TEMPLATE_PLACEHOLDERS_INVALID",
+                message="Şablon yer tutucu (placeholder) doğrulamasından geçemedi.",
+                details={"missing": [], "unknown": unknown},
+            )
+        return
+
     required = TEMPLATE_REQUIRED_PLACEHOLDERS.get(template_key)
     if required is not None:
         missing = sorted(required - found_set)
