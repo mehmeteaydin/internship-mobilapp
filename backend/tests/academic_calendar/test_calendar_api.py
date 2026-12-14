@@ -349,3 +349,62 @@ async def test_calculate_dates_endpoint_uses_db_holidays_period_window_and_rule_
     assert calc_out.status_code == 200
     assert calc_out.json()["outside_official_window"] is True
     assert calc_out.json()["warnings"]
+
+
+@pytest.mark.asyncio
+async def test_public_academic_periods_and_calendar_days_endpoints(calendar_api_env) -> None:
+    ac, _, auth_headers = calendar_api_env
+
+    await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": "Y2_SUM",
+            "academic_year": "2026-2027",
+            "academic_year_index": 2,
+            "period_type": "SUM",
+            "start_date": "2027-06-14",
+            "end_date": "2027-09-10",
+            "internship_start_date": "2027-06-21",
+            "internship_end_date": "2027-09-04",
+        },
+    )
+    await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": "Y3_SUM",
+            "academic_year": "2027-2028",
+            "academic_year_index": 3,
+            "period_type": "SUM",
+            "start_date": "2028-06-12",
+            "end_date": "2028-09-08",
+            "internship_start_date": "2028-06-19",
+            "internship_end_date": "2028-09-01",
+        },
+    )
+    await ac.post(
+        "/api/v1/admin/calendar-days",
+        headers=auth_headers,
+        json={
+            "date": "2027-07-15",
+            "name": "Demokrasi ve Millî Birlik Günü",
+            "day_type": "PUBLIC_HOLIDAY",
+            "is_half_day": False,
+            "is_workday_override": False,
+            "source": "2429 Sayılı Kanun",
+        },
+    )
+
+    periods_resp = await ac.get("/api/v1/academic-periods")
+    assert periods_resp.status_code == 200
+    assert len(periods_resp.json()) == 2
+
+    filtered_periods = await ac.get("/api/v1/academic-periods?academic_year=2026-2027")
+    assert filtered_periods.status_code == 200
+    assert [item["id"] for item in filtered_periods.json()] == ["Y2_SUM"]
+
+    days_resp = await ac.get("/api/v1/calendar-days?year=2027")
+    assert days_resp.status_code == 200
+    assert len(days_resp.json()) == 1
+    assert days_resp.json()[0]["date"] == "2027-07-15"
