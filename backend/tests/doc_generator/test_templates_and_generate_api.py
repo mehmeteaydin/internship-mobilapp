@@ -31,9 +31,11 @@ from app.modules.admin_auth.bootstrap import ensure_admin_user  # noqa: E402
 from app.modules.admin_auth.models import AuditLog  # noqa: E402
 from app.modules.doc_generator.renderer import extract_docx_placeholders  # noqa: E402
 from app.modules.rag_assistant.deps import get_rag_db  # noqa: E402
-from tests.doc_generator.test_renderer_unit import _make_synthetic_erciyes_control_pdf  # noqa: E402
+from tests.doc_generator.test_renderer_unit import (  # noqa: E402
+    _make_default_template_docx_bytes,
+    _make_synthetic_erciyes_control_pdf,
+)
 
-OFFICIAL_DOCX_PATH = REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx"
 TEST_HMAC_KEYS = {"v1": "doc-gen-api-test-hmac-secret-32-bytes!"}
 
 
@@ -171,7 +173,7 @@ async def _upload_and_activate_official_template(
     *,
     version: str = "3.1.0",
 ) -> dict:
-    docx_bytes = OFFICIAL_DOCX_PATH.read_bytes()
+    docx_bytes = _make_default_template_docx_bytes()
     # Omit template_key deliberately to verify TemplatesPage.tsx default handling.
     upload_resp = await ac.post(
         "/api/v1/admin/templates",
@@ -203,7 +205,7 @@ async def test_admin_templates_endpoints_require_authentication(doc_api_env) -> 
         await ac.post(
             "/api/v1/admin/templates",
             data={"name": "Test", "version": "1.0.0"},
-            files={"file": ("t.docx", OFFICIAL_DOCX_PATH.read_bytes(), "application/octet-stream")},
+            files={"file": ("t.docx", _make_default_template_docx_bytes(), "application/octet-stream")},
         )
     ).status_code == 401
     assert (await ac.patch("/api/v1/admin/templates/some-id/activate")).status_code == 401
@@ -215,7 +217,7 @@ async def test_admin_template_lifecycle_upload_activate_checksum_and_soft_archiv
     doc_api_env,
 ) -> None:
     ac, auth_headers, session_factory, templates_dir, _ = doc_api_env
-    official_bytes = OFFICIAL_DOCX_PATH.read_bytes()
+    official_bytes = _make_default_template_docx_bytes()
 
     # Invalid placeholder docx rejected with 422
     bad_placeholder_resp = await ac.post(
@@ -675,3 +677,10 @@ async def test_native_pdf_overlay_upload_activate_and_generate_control_form(doc_
     assert "Deniz Arslan" in out_text
     assert "1030510999" in out_text
     assert "15.06.2027" in out_text
+
+    # Public endpoint lists only active templates without admin auth
+    pub_list = await ac.get("/api/v1/documents/templates")
+    assert pub_list.status_code == 200
+    pub_keys = {item["template_key"] for item in pub_list.json()}
+    assert pub_keys == {"erciyes_control_form"}
+    assert all(item["is_active"] for item in pub_list.json())
