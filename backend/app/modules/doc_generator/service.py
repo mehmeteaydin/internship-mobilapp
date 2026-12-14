@@ -19,12 +19,14 @@ from app.modules.admin_auth.audit import write_audit_log
 from app.modules.doc_generator.models import DocumentTemplate
 from app.modules.doc_generator.renderer import (
     ERCIYES_CONTROL_FORM_KEY,
+    STATIC_REFERENCE_TEMPLATE_KEYS,
     compute_sha256_prefixed,
     convert_docx_bytes_to_pdf_tmpfs,
     extract_docx_placeholders,
     render_docx_bytes,
     render_erciyes_control_pdf_bytes,
     validate_erciyes_control_pdf_template,
+    validate_static_pdf_template,
     validate_template_placeholders,
 )
 from app.modules.doc_generator.schemas import DocumentGenerateRequest
@@ -126,13 +128,23 @@ class DocumentGeneratorService:
                 message="template_key, name ve version alanları boş olamaz.",
             )
 
-        is_pdf_template = False
-        if clean_key == ERCIYES_CONTROL_FORM_KEY and (
+        is_pdf_candidate = bool(
             (filename and filename.lower().endswith(".pdf"))
             or content.lstrip().startswith(b"%PDF-")
-        ):
+        )
+        is_pdf_template = False
+        if clean_key == ERCIYES_CONTROL_FORM_KEY and is_pdf_candidate:
             is_pdf_template = True
             placeholders = validate_erciyes_control_pdf_template(content)
+        elif clean_key in STATIC_REFERENCE_TEMPLATE_KEYS and is_pdf_candidate:
+            if filename and not filename.lower().endswith(".pdf"):
+                raise ApiError(
+                    status_code=415,
+                    code="INVALID_PDF_TEMPLATE",
+                    message="Bu şablon anahtarı için yalnızca .pdf dosyası yüklenebilir.",
+                )
+            is_pdf_template = True
+            placeholders = validate_static_pdf_template(content)
         else:
             if filename and not filename.lower().endswith(".docx"):
                 raise ApiError(
@@ -211,9 +223,8 @@ class DocumentGeneratorService:
 
         return template
 
-    async def download_template(self, template_id: str) -> tuple[DocumentTemplate, bytes, str, str]:
-        template = await self.get_template_or_404(template_id)
-        data = self._read_verified_template_bytes(template)
+    @staticmethod
+    def _build_download_metadata(template: DocumentTemplate) -> tuple[str, str]:
         is_pdf = template.file_path.lower().endswith(".pdf")
         ext = "pdf" if is_pdf else "docx"
         media_type = (
@@ -225,6 +236,31 @@ class DocumentGeneratorService:
             f"{_sanitize_filename_part(template.template_key)}_"
             f"{_sanitize_filename_part(template.version)}.{ext}"
         )
+        return safe_name, media_type
+
+    async def download_template(self, template_id: str) -> tuple[DocumentTemplate, bytes, str, str]:
+        template = await self.get_template_or_404(template_id)
+        data = self._read_verified_template_bytes(template)
+        safe_name, media_type = self._build_download_metadata(template)
+        return template, data, safe_name, media_type
+
+    async def download_public_active_template(
+        self, template_id: str
+    ) -> tuple[DocumentTemplate, bytes, str, str]:
+        template = await self.get_template_or_404(template_id)
+        if not template.is_active or template.archived_at is not None:
+            raise ApiError(
+                status_code=404,
+                code="TEMPLATE_NOT_FOUND",
+                message="Aktif belge şablonu bulunamadı.",
+                details={"template_id": template_id},
+            )
+        data = self._read_verified_template_bytes(
+            template,
+            mismatch_status=500,
+            mismatch_code="TEMPLATE_INTEGRITY_ERROR",
+        )
+        safe_name, media_type = self._build_download_metadata(template)
         return template, data, safe_name, media_type
 
     async def activate_template(
@@ -243,7 +279,16 @@ class DocumentGeneratorService:
 
         data = self._read_verified_template_bytes(template)
         if template.file_path.lower().endswith(".pdf"):
-            placeholders = validate_erciyes_control_pdf_template(data)
+            if template.template_key == ERCIYES_CONTROL_FORM_KEY:
+                placeholders = validate_erciyes_control_pdf_template(data)
+            elif template.template_key in STATIC_REFERENCE_TEMPLATE_KEYS:
+                placeholders = validate_static_pdf_template(data)
+            else:
+                raise ApiError(
+                    status_code=415,
+                    code="INVALID_PDF_TEMPLATE",
+                    message="Bu şablon anahtarı için PDF formatı desteklenmiyor.",
+                )
         else:
             placeholders = extract_docx_placeholders(data)
             validate_template_placeholders(placeholders, template_key=template.template_key)
@@ -338,6 +383,14 @@ class DocumentGeneratorService:
             active_rule_version=active_rs.version_tag,
             requested_period_id=payload.period_id,
         )
+
+        if payload.template_key in STATIC_REFERENCE_TEMPLATE_KEYS:
+            raise ApiError(
+                status_code=422,
+                code="TEMPLATE_NOT_FILLABLE",
+                message="Bu resmî belge statik şablondur; doğrudan indirilerek kullanılmalıdır.",
+                details={"template_key": payload.template_key},
+            )
 
         tpl_stmt = (
             select(DocumentTemplate)

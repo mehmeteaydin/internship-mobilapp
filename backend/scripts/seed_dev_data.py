@@ -23,10 +23,6 @@ from app.core.db_models import Base, RagBase  # noqa: E402, F401
 from app.modules.academic_calendar.models import AcademicPeriod, CalendarDay  # noqa: E402
 from app.modules.admin_auth.bootstrap import ensure_admin_user  # noqa: E402
 from app.modules.doc_generator.models import DocumentTemplate  # noqa: E402
-from app.modules.doc_generator.renderer import (  # noqa: E402
-    ERCIYES_CONTROL_FORM_KEY,
-    ERCIYES_MANDATORY_FORM_KEY,
-)
 from app.modules.doc_generator.service import DocumentGeneratorService  # noqa: E402
 from app.modules.rules_engine.models import CourseAlias, RuleSet  # noqa: E402
 from app.modules.rules_engine.service import RulesEngineService  # noqa: E402
@@ -205,23 +201,21 @@ async def seed_dev_data(
     summary["calendar_days_added"] = days_added
 
     # 5. Active Official Erciyes Templates
-    template_specs: tuple[tuple[str, str, str, str], ...] = (
-        (
-            ERCIYES_MANDATORY_FORM_KEY,
-            "Erciyes Zorunlu Staj Formu (Resmî Şablon)",
-            "3.1.0",
-            "erciyes_zorunlu_staj_formu_template.docx",
-        ),
-        (
-            ERCIYES_CONTROL_FORM_KEY,
-            "Erciyes Staj Başvuru Kontrol Formu",
-            "3.1.0",
-            "staj_basvuru_kontrol_formu.pdf",
-        ),
-    )
+    manifest_path = assets_dir / "templates" / "erciyes_templates_manifest.json"
+    if manifest_path.is_file():
+        template_specs: list[dict[str, Any]] = json.loads(
+            manifest_path.read_text(encoding="utf-8")
+        )
+    else:
+        template_specs = []
+
     doc_service = DocumentGeneratorService(session, settings)
-    for tpl_key, tpl_name, tpl_version, tpl_filename in template_specs:
-        tpl_path = assets_dir / "templates" / tpl_filename
+    templates_activated = 0
+    for spec in template_specs:
+        tpl_key = str(spec["template_key"]).strip()
+        tpl_name = str(spec["name"]).strip()
+        tpl_version = str(spec["version"]).strip()
+        tpl_path = root / str(spec["file_path"])
         active_tpl_stmt = select(DocumentTemplate).where(
             DocumentTemplate.template_key == tpl_key,
             DocumentTemplate.is_active.is_(True),
@@ -247,8 +241,10 @@ async def seed_dev_data(
                     admin_id=admin.email,
                 )
             await doc_service.activate_template(existing_tpl.id, admin_id=admin.email)
+            templates_activated += 1
             summary["template_activated"] = True
 
+    summary["templates_activated"] = templates_activated
     return summary
 
 

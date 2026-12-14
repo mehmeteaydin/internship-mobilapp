@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.doc_generator.renderer import describe_template_metadata
+
 DocumentOutputFormat = Literal["docx", "pdf"]
 
 _DEFAULT_REQUIRED_FIELDS = (
@@ -66,6 +68,19 @@ class DocumentTemplateResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     archived_at: datetime | None = None
+    file_format: str = "docx"
+    is_fillable: bool = True
+    supports_pdf_overlay: bool = False
+    category: str = "application_form"
+
+    @model_validator(mode="after")
+    def _populate_template_metadata(self) -> DocumentTemplateResponse:
+        meta = describe_template_metadata(self.template_key, self.file_path)
+        self.file_format = str(meta["file_format"])
+        self.is_fillable = bool(meta["is_fillable"])
+        self.supports_pdf_overlay = bool(meta["supports_pdf_overlay"])
+        self.category = str(meta["category"])
+        return self
 
 
 class DocumentGenerateRequest(BaseModel):
