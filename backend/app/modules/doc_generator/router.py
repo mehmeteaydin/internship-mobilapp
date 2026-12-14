@@ -141,6 +141,21 @@ async def archive_template(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@public_documents_router.get("/templates", response_model=list[DocumentTemplateResponse])
+async def list_public_active_templates(
+    template_key: str | None = None,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_request_settings),
+) -> list[DocumentTemplateResponse]:
+    """Return active non-archived document templates for student/mobile clients."""
+    service = DocumentGeneratorService(db, settings)
+    items = await service.list_templates(
+        template_key=template_key,
+        include_archived=False,
+    )
+    return [DocumentTemplateResponse.model_validate(item) for item in items if item.is_active]
+
+
 @public_documents_router.post("/generate")
 async def generate_document(
     payload: DocumentGenerateRequest,

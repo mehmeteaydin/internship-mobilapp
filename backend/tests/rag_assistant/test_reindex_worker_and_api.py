@@ -125,7 +125,7 @@ def test_error_summary_redacts_keys_and_pii() -> None:
 
 
 def test_docx_template_contains_required_placeholders_in_all_sections() -> None:
-    tpl_path = REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx"
+    tpl_path = REPO_ROOT / "assets" / "templates" / "erciyes_zorunlu_staj_formu_template.docx"
     schema_path = REPO_ROOT / "assets" / "templates" / "template_placeholders_schema.json"
     schema = json.loads(schema_path.read_text(encoding="utf-8"))
     doc = Document(tpl_path)

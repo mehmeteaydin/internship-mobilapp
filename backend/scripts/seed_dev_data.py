@@ -23,7 +23,10 @@ from app.core.db_models import Base, RagBase  # noqa: E402, F401
 from app.modules.academic_calendar.models import AcademicPeriod, CalendarDay  # noqa: E402
 from app.modules.admin_auth.bootstrap import ensure_admin_user  # noqa: E402
 from app.modules.doc_generator.models import DocumentTemplate  # noqa: E402
-from app.modules.doc_generator.renderer import DEFAULT_TEMPLATE_KEY  # noqa: E402
+from app.modules.doc_generator.renderer import (  # noqa: E402
+    ERCIYES_CONTROL_FORM_KEY,
+    ERCIYES_MANDATORY_FORM_KEY,
+)
 from app.modules.doc_generator.service import DocumentGeneratorService  # noqa: E402
 from app.modules.rules_engine.models import CourseAlias, RuleSet  # noqa: E402
 from app.modules.rules_engine.service import RulesEngineService  # noqa: E402
@@ -201,35 +204,50 @@ async def seed_dev_data(
             await session.commit()
     summary["calendar_days_added"] = days_added
 
-    # 5. Active Default DOCX Template
-    default_docx = assets_dir / "templates" / "staj_basvuru_formu_v3_1.docx"
-    active_tpl_stmt = select(DocumentTemplate).where(
-        DocumentTemplate.template_key == DEFAULT_TEMPLATE_KEY,
-        DocumentTemplate.is_active.is_(True),
-        DocumentTemplate.archived_at.is_(None),
+    # 5. Active Official Erciyes Templates
+    template_specs: tuple[tuple[str, str, str, str], ...] = (
+        (
+            ERCIYES_MANDATORY_FORM_KEY,
+            "Erciyes Zorunlu Staj Formu (Resmî Şablon)",
+            "3.1.0",
+            "erciyes_zorunlu_staj_formu_template.docx",
+        ),
+        (
+            ERCIYES_CONTROL_FORM_KEY,
+            "Erciyes Staj Başvuru Kontrol Formu",
+            "3.1.0",
+            "staj_basvuru_kontrol_formu.pdf",
+        ),
     )
-    if (await session.execute(active_tpl_stmt)).scalar_one_or_none() is None and default_docx.is_file():
-        doc_service = DocumentGeneratorService(session, settings)
-        existing_v1 = (
-            await session.execute(
-                select(DocumentTemplate).where(
-                    DocumentTemplate.template_key == DEFAULT_TEMPLATE_KEY,
-                    DocumentTemplate.version == "3.1.0",
-                    DocumentTemplate.archived_at.is_(None),
+    doc_service = DocumentGeneratorService(session, settings)
+    for tpl_key, tpl_name, tpl_version, tpl_filename in template_specs:
+        tpl_path = assets_dir / "templates" / tpl_filename
+        active_tpl_stmt = select(DocumentTemplate).where(
+            DocumentTemplate.template_key == tpl_key,
+            DocumentTemplate.is_active.is_(True),
+            DocumentTemplate.archived_at.is_(None),
+        )
+        if (await session.execute(active_tpl_stmt)).scalar_one_or_none() is None and tpl_path.is_file():
+            existing_tpl = (
+                await session.execute(
+                    select(DocumentTemplate).where(
+                        DocumentTemplate.template_key == tpl_key,
+                        DocumentTemplate.version == tpl_version,
+                        DocumentTemplate.archived_at.is_(None),
+                    )
                 )
-            )
-        ).scalar_one_or_none()
-        if existing_v1 is None:
-            existing_v1 = await doc_service.upload_template(
-                template_key=DEFAULT_TEMPLATE_KEY,
-                name="Zorunlu Staj Başvuru Formu",
-                version="3.1.0",
-                filename=default_docx.name,
-                content=default_docx.read_bytes(),
-                admin_id=admin.email,
-            )
-        await doc_service.activate_template(existing_v1.id, admin_id=admin.email)
-        summary["template_activated"] = True
+            ).scalar_one_or_none()
+            if existing_tpl is None:
+                existing_tpl = await doc_service.upload_template(
+                    template_key=tpl_key,
+                    name=tpl_name,
+                    version=tpl_version,
+                    filename=tpl_path.name,
+                    content=tpl_path.read_bytes(),
+                    admin_id=admin.email,
+                )
+            await doc_service.activate_template(existing_tpl.id, admin_id=admin.email)
+            summary["template_activated"] = True
 
     return summary
 
