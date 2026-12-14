@@ -62,15 +62,15 @@ class SmoothUnderlineTabs extends StatelessWidget {
         ),
         SizedBox(
           height: 2.5,
-          child: Stack(
-            children: [
-              const Positioned.fill(
-                child: ColoredBox(color: ErciyesColors.border),
-              ),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final segmentWidth = constraints.maxWidth / count;
-                  return AnimatedPositioned(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final segmentWidth = constraints.maxWidth / count;
+              return Stack(
+                children: [
+                  const Positioned.fill(
+                    child: ColoredBox(color: ErciyesColors.border),
+                  ),
+                  AnimatedPositioned(
                     duration: ErciyesMotion.normal,
                     curve: ErciyesMotion.standard,
                     left: segmentWidth * selectedIndex,
@@ -83,10 +83,10 @@ class SmoothUnderlineTabs extends StatelessWidget {
                         borderRadius: BorderRadius.all(Radius.circular(2)),
                       ),
                     ),
-                  );
-                },
-              ),
-            ],
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ],
