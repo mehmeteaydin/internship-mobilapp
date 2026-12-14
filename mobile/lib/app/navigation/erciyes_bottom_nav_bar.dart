@@ -131,8 +131,8 @@ class _NavBarItemState extends State<_NavBarItem> {
 
   @override
   Widget build(BuildContext context) {
-    final activeColor = ErciyesColors.surface;
-    final inactiveColor = const Color(0xFFB5C4DB);
+    const activeColor = ErciyesColors.surface;
+    const inactiveColor = Color(0xFFB5C4DB);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -216,10 +216,10 @@ class _CenterHomeButtonState extends State<_CenterHomeButton> {
         child: Container(
           width: widget.size,
           height: widget.size,
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             shape: BoxShape.circle,
             color: ErciyesColors.surface,
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(
                 color: ErciyesColors.navShadow,
                 blurRadius: 16,

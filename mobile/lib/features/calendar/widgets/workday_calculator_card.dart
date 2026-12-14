@@ -180,7 +180,7 @@ class WorkdayCalculatorCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            value: selectedPeriodId,
+            initialValue: selectedPeriodId,
             isExpanded: true,
             decoration: const InputDecoration(
               prefixIcon: Icon(
