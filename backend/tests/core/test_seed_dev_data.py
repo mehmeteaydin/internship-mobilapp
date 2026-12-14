@@ -53,6 +53,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert first["periods_added"] == 9
         assert first["calendar_days_added"] == 8
         assert first["template_activated"] is True
+        assert first["templates_activated"] == 15
 
         # Second invocation must be strictly idempotent
         async with session_factory() as session:
@@ -69,6 +70,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert second["periods_added"] == 0
         assert second["calendar_days_added"] == 0
         assert second["template_activated"] is False
+        assert second["templates_activated"] == 0
 
         async with session_factory() as session:
             admin_cnt = (await session.execute(select(func.count(AdminUser.id)))).scalar_one()
@@ -86,7 +88,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert alias_cnt >= 6
         assert period_cnt == 9
         assert day_cnt == 8
-        assert tpl_cnt == 1
+        assert tpl_cnt == 15
         assert yz108 is not None and yz108.course_type == "ISG1"
     finally:
         await engine.dispose()
