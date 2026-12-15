@@ -115,7 +115,16 @@ class DocumentPreviewSheet extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _PreviewRow(label: 'Şablon', value: template.name),
+                  _PreviewRow(
+                    label: 'Şablon',
+                    value: '${template.name} (${template.versionLabel})',
+                  ),
+                  const Divider(height: 16),
+                  _PreviewRow(
+                    label: 'Kategori / Biçim',
+                    value:
+                        '${template.category.displayLabel} · ${template.formatLabel}',
+                  ),
                   const Divider(height: 16),
                   _PreviewRow(
                     label: 'Öğrenci',
