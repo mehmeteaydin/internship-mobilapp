@@ -50,6 +50,8 @@ class Settings(BaseSettings):
     rag_llm_api_url: str = ""
     rag_llm_api_key: str = ""
     rag_llm_model: str = "gpt-4o-mini"
+    rag_embedded_worker_enabled: bool = True
+    rag_embedded_worker_poll_seconds: float = 2.0
 
     @field_validator("cors_origins", mode="before")
     @classmethod
