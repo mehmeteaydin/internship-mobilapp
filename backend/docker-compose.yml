@@ -48,6 +48,7 @@ services:
       RAG_LLM_API_URL: ${RAG_LLM_API_URL:-}
       RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
       RAG_LLM_MODEL: ${RAG_LLM_MODEL:-gpt-4o-mini}
+      RAG_EMBEDDED_WORKER_ENABLED: ${RAG_EMBEDDED_WORKER_ENABLED:-false}
     ports:
       - "8000:8000"
     tmpfs:
@@ -75,6 +76,7 @@ services:
       RAG_LLM_API_URL: ${RAG_LLM_API_URL:-}
       RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
       RAG_LLM_MODEL: ${RAG_LLM_MODEL:-gpt-4o-mini}
+      RAG_EMBEDDED_WORKER_ENABLED: ${RAG_EMBEDDED_WORKER_ENABLED:-false}
     restart: unless-stopped
 
   admin-web:

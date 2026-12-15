@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import Depends, FastAPI, status
@@ -7,10 +10,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings, get_settings
-from app.core.database import check_db_health, get_db
+from app.core.database import (
+    check_db_health,
+    create_async_engine_for_url,
+    get_db,
+    get_session_factory,
+)
 from app.core.errors import register_exception_handlers
 from app.core.logging import RequestIdMiddleware, configure_logging
 from app.core.rate_limit import InMemoryRateLimiter, RateLimitMiddleware
@@ -18,6 +26,7 @@ from app.modules.academic_calendar.router import router as calendar_router
 from app.modules.admin_auth.router import router as admin_auth_router
 from app.modules.doc_generator.router import router as doc_generator_router
 from app.modules.rag_assistant.models import RagReindexJob
+from app.modules.rag_assistant.reindex_worker import RagReindexWorker
 from app.modules.rag_assistant.router import router as rag_router
 from app.modules.rules_engine.router import router as rules_router
 from app.modules.transcript_parser.router import router as transcript_router
@@ -31,9 +40,39 @@ def create_app(
     effective_settings = settings or get_settings()
     configure_logging(effective_settings.log_level)
 
+    @asynccontextmanager
+    async def _lifespan(_: FastAPI):
+        worker_task: asyncio.Task[None] | None = None
+        local_engine = None
+        if effective_settings.rag_embedded_worker_enabled:
+            if effective_settings.database_url == get_settings().database_url:
+                session_factory = get_session_factory()
+            else:
+                local_engine = create_async_engine_for_url(effective_settings.database_url)
+                session_factory = async_sessionmaker(local_engine, expire_on_commit=False)
+            worker = RagReindexWorker(
+                session_factory=session_factory,
+                worker_id="embedded-api-worker",
+            )
+            worker_task = asyncio.create_task(
+                worker.run_forever(
+                    poll_interval_seconds=effective_settings.rag_embedded_worker_poll_seconds
+                )
+            )
+        try:
+            yield
+        finally:
+            if worker_task is not None:
+                worker_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await worker_task
+            if local_engine is not None:
+                await local_engine.dispose()
+
     app = FastAPI(
         title="Staj Yardımcısı API",
         version=effective_settings.app_version,
+        lifespan=_lifespan,
     )
     app.state.settings = effective_settings
 
