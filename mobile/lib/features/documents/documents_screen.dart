@@ -118,6 +118,89 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   String _formatDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 
+  String _formatIsoDate(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Map<String, dynamic> _buildGeneratePayload(
+    DocumentTemplateOption selectedTemplate,
+    String outputExtension,
+  ) {
+    final calc = widget.controller.lastDateCalculation;
+    final startDate = calc?.effectiveStartDate ?? DateTime(2027, 6, 28);
+    final endDate = calc?.endDate ?? DateTime(2027, 7, 23);
+    final workDays = calc?.countedWorkDays ?? 20;
+    final weeklyWorkDays = calc?.workdayMode ?? 5;
+    final eligibleIds = widget.controller.eligibilityResult?.eligiblePeriodIds;
+    final periodId = widget.controller.selectedPeriodId ??
+        (eligibleIds != null && eligibleIds.isNotEmpty
+            ? eligibleIds.first
+            : 'Y3_SUM');
+
+    return <String, dynamic>{
+      'period_id': periodId,
+      'template_key': selectedTemplate.templateKey,
+      'output_format': outputExtension,
+      'student_name': _studentNameCtrl.text.trim(),
+      'student_no': _studentNoCtrl.text.trim(),
+      'academic_year': _academicYearCtrl.text.trim(),
+      'phone': _phoneCtrl.text.trim(),
+      'email': _emailCtrl.text.trim(),
+      'address': _studentAddressCtrl.text.trim(),
+      'start_date': _formatIsoDate(startDate),
+      'end_date': _formatIsoDate(endDate),
+      'work_days': workDays,
+      'weekly_work_days': weeklyWorkDays,
+      'company_name': _companyNameCtrl.text.trim(),
+      'company_activity_area': _companyActivityAreaCtrl.text.trim(),
+      'company_phone': _companyPhoneCtrl.text.trim(),
+      'company_email': _companyEmailCtrl.text.trim(),
+      'company_address': _companyAddressCtrl.text.trim(),
+      'supervisor_name': _supervisorNameCtrl.text.trim(),
+      'supervisor_title': _supervisorTitleCtrl.text.trim(),
+      'supervisor_phone': _supervisorPhoneCtrl.text.trim(),
+      'supervisor_email': _supervisorEmailCtrl.text.trim(),
+      'application_date': _formatIsoDate(DateTime.now()),
+      'has_previous_internship': _hasPreviousInternship,
+      if (_hasPreviousInternship &&
+          _prevInternship1CompanyCtrl.text.trim().isNotEmpty)
+        'prev_internship_1_company': _prevInternship1CompanyCtrl.text.trim(),
+      if (_hasPreviousInternship &&
+          _prevInternship1DaysCtrl.text.trim().isNotEmpty)
+        'prev_internship_1_days': _prevInternship1DaysCtrl.text.trim(),
+      if (_hasPreviousInternship &&
+          _prevInternship2CompanyCtrl.text.trim().isNotEmpty)
+        'prev_internship_2_company': _prevInternship2CompanyCtrl.text.trim(),
+      if (_hasPreviousInternship &&
+          _prevInternship2DaysCtrl.text.trim().isNotEmpty)
+        'prev_internship_2_days': _prevInternship2DaysCtrl.text.trim(),
+      'checklist_docs_completed': _docsCompleted,
+      'checklist_company_agreement': _companyAgreement,
+      'checklist_engineer_present': _engineerPresent,
+      'checklist_rejected_resubmission': _rejectedResubmission,
+      'checklist_same_company_approval': _sameCompanyApproval,
+    };
+  }
+
+  void _showDownloadSnackBar(TemplateDownloadOutcome outcome) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: outcome.succeeded
+            ? ErciyesColors.navyDeep
+            : ErciyesColors.crestBlue,
+        content: Text(outcome.message),
+        action: outcome.savedFilePath != null
+            ? SnackBarAction(
+                label: 'Paylaş / Aç',
+                textColor: const Color(0xFF7CE2A6),
+                onPressed: () {
+                  widget.controller.shareDownloadedOutcome(outcome);
+                },
+              )
+            : null,
+      ),
+    );
+  }
+
   DocumentTemplateOption _resolveSelectedTemplate(
     List<DocumentTemplateOption> fillableTemplates,
   ) {
@@ -135,14 +218,16 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     String endDateText,
   ) async {
     setState(() => _isGenerating = true);
-    await Future<void>.delayed(const Duration(milliseconds: 450));
+    await Future<void>.delayed(const Duration(milliseconds: 250));
     if (!mounted) return;
     setState(() => _isGenerating = false);
 
     final ext = selectedTemplate.supportsPdfOverlay || _outputFormatIndex == 0
         ? 'pdf'
         : 'docx';
-    await DocumentPreviewSheet.show(
+    final payload = _buildGeneratePayload(selectedTemplate, ext);
+
+    final outcome = await DocumentPreviewSheet.show(
       context,
       template: selectedTemplate,
       outputExtension: ext,
@@ -156,7 +241,14 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           ? 'Kurum'
           : _companyNameCtrl.text.trim(),
       dateRangeText: '$startDateText – $endDateText',
+      onDownload: () => widget.controller.generateAndDownloadDocument(
+        template: selectedTemplate,
+        outputExtension: ext,
+        payload: payload,
+      ),
     );
+    if (!mounted || outcome == null) return;
+    _showDownloadSnackBar(outcome);
   }
 
   Future<void> _handleDownloadTemplate(DocumentTemplateOption template) async {
@@ -164,15 +256,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final outcome = await widget.controller.downloadOfficialTemplate(template);
     if (!mounted) return;
     setState(() => _downloadingTemplateId = null);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: outcome.succeeded
-            ? ErciyesColors.navyDeep
-            : ErciyesColors.crestBlue,
-        content: Text(outcome.message),
-      ),
-    );
+    _showDownloadSnackBar(outcome);
   }
 
   @override
