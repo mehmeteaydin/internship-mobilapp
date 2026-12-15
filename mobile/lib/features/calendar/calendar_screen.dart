@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
+import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/features/calendar/widgets/academic_periods_timeline.dart';
 import 'package:staj_yardimcisi/features/calendar/widgets/calculation_result_card.dart';
 import 'package:staj_yardimcisi/features/calendar/widgets/workday_calculator_card.dart';
@@ -24,7 +25,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
   late int _targetWorkDays;
   late int _workdayModeIndex;
   late String _selectedPeriodId;
-  late DateCalculationResultModel _result;
 
   @override
   void initState() {
@@ -33,26 +33,43 @@ class _CalendarScreenState extends State<CalendarScreen> {
     _startDate = saved?.startDate ?? DateTime(2027, 6, 28);
     _targetWorkDays = saved?.targetWorkDays ?? 20;
     _workdayModeIndex = (saved?.workdayMode ?? 5) == 6 ? 1 : 0;
-    _selectedPeriodId = widget.controller.selectedPeriodId ?? 'Y3_SUM';
-    if (!ErciyesMockData.academicPeriods.any((p) => p.id == _selectedPeriodId)) {
-      _selectedPeriodId = 'Y3_SUM';
-    }
-    _recalculate();
+    _selectedPeriodId = _resolveSelectedPeriodId(
+      widget.controller.academicPeriods,
+      widget.controller.selectedPeriodId ?? 'Y3_SUM',
+    );
   }
 
-  void _recalculate() {
+  String _resolveSelectedPeriodId(
+    List<AcademicPeriodModel> periods,
+    String candidate,
+  ) {
+    if (periods.any((p) => p.id == candidate)) {
+      return candidate;
+    }
+    if (periods.any((p) => p.id == 'Y3_SUM')) {
+      return 'Y3_SUM';
+    }
+    return periods.isNotEmpty ? periods.first.id : candidate;
+  }
+
+  DateCalculationResultModel _calculateResult(
+    List<AcademicPeriodModel> periods,
+    List<CalendarHolidayModel> holidays,
+    String effectivePeriodId,
+  ) {
     AcademicPeriodModel? period;
-    for (final p in ErciyesMockData.academicPeriods) {
-      if (p.id == _selectedPeriodId) {
+    for (final p in periods) {
+      if (p.id == effectivePeriodId) {
         period = p;
         break;
       }
     }
-    _result = ErciyesMockData.calculateWorkdays(
+    return ErciyesMockData.calculateWorkdays(
       startDate: _startDate,
       targetWorkDays: _targetWorkDays,
       workdayMode: _workdayModeIndex == 1 ? 6 : 5,
       selectedPeriod: period,
+      holidays: holidays,
     );
   }
 
@@ -66,45 +83,58 @@ class _CalendarScreenState extends State<CalendarScreen> {
     if (picked == null || !mounted) return;
     setState(() {
       _startDate = picked;
-      _recalculate();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 114),
-      children: [
-        WorkdayCalculatorCard(
-          startDate: _startDate,
-          targetWorkDays: _targetWorkDays,
-          workdayModeIndex: _workdayModeIndex,
-          selectedPeriodId: _selectedPeriodId,
-          onPickDate: _pickStartDate,
-          onChangeWorkDays: (days) => setState(() {
-            _targetWorkDays = days;
-            _recalculate();
-          }),
-          onChangeWorkdayMode: (idx) => setState(() {
-            _workdayModeIndex = idx;
-            _recalculate();
-          }),
-          onChangePeriod: (pid) => setState(() {
-            _selectedPeriodId = pid;
-            _recalculate();
-          }),
-        ),
-        const SizedBox(height: 14),
-        CalculationResultCard(
-          result: _result,
-          onUseInDocument: () {
-            widget.controller.saveDateCalculation(_result);
-            widget.controller.setTabIndex(3);
-          },
-        ),
-        const SizedBox(height: 14),
-        const AcademicPeriodsTimeline(),
-      ],
+    final periods = widget.controller.academicPeriods;
+    final holidays = widget.controller.calendarDays;
+    final effectivePeriodId =
+        _resolveSelectedPeriodId(periods, _selectedPeriodId);
+    final result = _calculateResult(periods, holidays, effectivePeriodId);
+
+    return RefreshIndicator(
+      color: ErciyesColors.navyDeep,
+      onRefresh: widget.controller.refreshAcademicCalendar,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 114),
+        children: [
+          WorkdayCalculatorCard(
+            periods: periods,
+            startDate: _startDate,
+            targetWorkDays: _targetWorkDays,
+            workdayModeIndex: _workdayModeIndex,
+            selectedPeriodId: effectivePeriodId,
+            onPickDate: _pickStartDate,
+            onChangeWorkDays: (days) => setState(() {
+              _targetWorkDays = days;
+            }),
+            onChangeWorkdayMode: (idx) => setState(() {
+              _workdayModeIndex = idx;
+            }),
+            onChangePeriod: (pid) => setState(() {
+              _selectedPeriodId = pid;
+            }),
+          ),
+          const SizedBox(height: 14),
+          CalculationResultCard(
+            result: result,
+            onUseInDocument: () {
+              widget.controller.saveDateCalculation(result);
+              widget.controller.setTabIndex(3);
+            },
+          ),
+          const SizedBox(height: 14),
+          AcademicPeriodsTimeline(
+            periods: periods,
+            holidays: holidays,
+            syncedFromBackend: widget.controller.calendarSyncedFromBackend,
+            isSyncing: widget.controller.isSyncingCalendar,
+            onRefresh: widget.controller.refreshAcademicCalendar,
+          ),
+        ],
+      ),
     );
   }
 }

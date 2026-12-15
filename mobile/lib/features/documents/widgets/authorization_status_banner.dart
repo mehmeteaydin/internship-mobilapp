@@ -58,7 +58,7 @@ class AuthorizationStatusBanner extends StatelessWidget {
                     Text(
                       authorized
                           ? 'Kural ${eligibilityResult!.ruleVersion} · HS256 HMAC aktif · Zero-Retention'
-                          : 'Önce Transkript sekmesinden uygunluk onayı almanız gerekir.',
+                          : 'Otomatik form doldurma için Transkript onayı gerekir; Resmî Katalog sekmesinden boş şablon, dilekçe, kılavuz ve raporları girişsiz indirebilirsiniz.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],

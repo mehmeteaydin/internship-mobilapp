@@ -12,6 +12,72 @@ enum PeriodType { sem, sum }
 
 enum DayType { publicHoliday, religiousHoliday, universityAdminHoliday }
 
+enum TemplateFileFormat {
+  docx,
+  pdf;
+
+  static TemplateFileFormat fromApiValue(String? raw, {String? filePath}) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    if (normalized == 'pdf') return TemplateFileFormat.pdf;
+    if (normalized == 'docx') return TemplateFileFormat.docx;
+    if ((filePath ?? '').trim().toLowerCase().endsWith('.pdf')) {
+      return TemplateFileFormat.pdf;
+    }
+    return TemplateFileFormat.docx;
+  }
+}
+
+enum TemplateCategory {
+  applicationForm,
+  petition,
+  guide,
+  reportTr,
+  reportEn,
+  other;
+
+  String get apiValue {
+    switch (this) {
+      case TemplateCategory.applicationForm:
+        return 'application_form';
+      case TemplateCategory.petition:
+        return 'petition';
+      case TemplateCategory.guide:
+        return 'guide';
+      case TemplateCategory.reportTr:
+        return 'report_tr';
+      case TemplateCategory.reportEn:
+        return 'report_en';
+      case TemplateCategory.other:
+        return 'other';
+    }
+  }
+
+  String get displayLabel {
+    switch (this) {
+      case TemplateCategory.applicationForm:
+        return 'Başvuru Formu';
+      case TemplateCategory.petition:
+        return 'Dilekçe';
+      case TemplateCategory.guide:
+        return 'Yazım Kılavuzu';
+      case TemplateCategory.reportTr:
+        return 'Rapor (TR)';
+      case TemplateCategory.reportEn:
+        return 'Rapor (EN)';
+      case TemplateCategory.other:
+        return 'Diğer';
+    }
+  }
+
+  static TemplateCategory fromApiValue(String? raw) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    for (final cat in TemplateCategory.values) {
+      if (cat.apiValue == normalized) return cat;
+    }
+    return TemplateCategory.other;
+  }
+}
+
 enum AssistantStatus {
   answered,
   conflictDetected,
@@ -270,6 +336,20 @@ class AcademicPeriodModel {
     required this.internshipEndDate,
   });
 
+  factory AcademicPeriodModel.fromJson(Map<String, dynamic> json) {
+    final rawType = (json['period_type'] as String? ?? 'SUM').trim().toUpperCase();
+    return AcademicPeriodModel(
+      id: json['id'] as String,
+      academicYear: json['academic_year'] as String,
+      academicYearIndex: (json['academic_year_index'] as num).toInt(),
+      periodType: rawType == 'SEM' ? PeriodType.sem : PeriodType.sum,
+      startDate: DateTime.parse(json['start_date'] as String),
+      endDate: DateTime.parse(json['end_date'] as String),
+      internshipStartDate: DateTime.parse(json['internship_start_date'] as String),
+      internshipEndDate: DateTime.parse(json['internship_end_date'] as String),
+    );
+  }
+
   final String id;
   final String academicYear;
   final int academicYearIndex;
@@ -292,15 +372,55 @@ class CalendarHolidayModel {
     required this.name,
     required this.dayType,
     required this.isHalfDay,
+    this.isWorkdayOverride = false,
     required this.source,
   });
+
+  factory CalendarHolidayModel.fromJson(Map<String, dynamic> json) {
+    final rawDayType = (json['day_type'] as String? ?? 'PUBLIC_HOLIDAY')
+        .trim()
+        .toUpperCase();
+    final DayType parsedDayType;
+    switch (rawDayType) {
+      case 'RELIGIOUS_HOLIDAY':
+        parsedDayType = DayType.religiousHoliday;
+      case 'UNIVERSITY_ADMIN_HOLIDAY':
+        parsedDayType = DayType.universityAdminHoliday;
+      case 'PUBLIC_HOLIDAY':
+      default:
+        parsedDayType = DayType.publicHoliday;
+    }
+    return CalendarHolidayModel(
+      id: json['id'] as String,
+      date: DateTime.parse(json['date'] as String),
+      name: json['name'] as String,
+      dayType: parsedDayType,
+      isHalfDay: json['is_half_day'] as bool? ?? false,
+      isWorkdayOverride: json['is_workday_override'] as bool? ?? false,
+      source: json['source'] as String? ?? '',
+    );
+  }
 
   final String id;
   final DateTime date;
   final String name;
   final DayType dayType;
   final bool isHalfDay;
+  final bool isWorkdayOverride;
   final String source;
+
+  bool get countsAsWorkday => isHalfDay || isWorkdayOverride;
+
+  String get dayTypeLabel {
+    switch (dayType) {
+      case DayType.publicHoliday:
+        return 'Resmî Tatil';
+      case DayType.religiousHoliday:
+        return 'Dinî Tatil';
+      case DayType.universityAdminHoliday:
+        return 'Üniversite Tatili';
+    }
+  }
 }
 
 class HolidayImpactModel {
@@ -311,6 +431,16 @@ class HolidayImpactModel {
     required this.countedAsWorkday,
     required this.note,
   });
+
+  factory HolidayImpactModel.fromJson(Map<String, dynamic> json) {
+    return HolidayImpactModel(
+      date: DateTime.parse(json['date'] as String),
+      name: json['name'] as String,
+      isHalfDay: json['is_half_day'] as bool? ?? false,
+      countedAsWorkday: json['counted_as_workday'] as bool? ?? false,
+      note: json['note'] as String? ?? '',
+    );
+  }
 
   final DateTime date;
   final String name;
@@ -335,6 +465,30 @@ class DateCalculationResultModel {
     this.periodId,
   });
 
+  factory DateCalculationResultModel.fromJson(Map<String, dynamic> json) {
+    final excludedRaw = json['excluded_holidays'] as List<dynamic>? ?? const [];
+    final halfDayRaw = json['half_day_holidays'] as List<dynamic>? ?? const [];
+    final warningsRaw = json['warnings'] as List<dynamic>? ?? const [];
+    return DateCalculationResultModel(
+      startDate: DateTime.parse(json['start_date'] as String),
+      effectiveStartDate: DateTime.parse(json['effective_start_date'] as String),
+      endDate: DateTime.parse(json['end_date'] as String),
+      targetWorkDays: (json['target_work_days'] as num).toInt(),
+      countedWorkDays: (json['counted_work_days'] as num).toInt(),
+      calendarDaysSpan: (json['calendar_days_span'] as num).toInt(),
+      workdayMode: (json['workday_mode_requested'] as num?)?.toInt() ?? 5,
+      excludedHolidays: excludedRaw
+          .map((e) => HolidayImpactModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      halfDayHolidays: halfDayRaw
+          .map((e) => HolidayImpactModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      periodId: json['period_id'] as String?,
+      outsideOfficialWindow: json['outside_official_window'] as bool? ?? false,
+      warnings: warningsRaw.map((e) => e.toString()).toList(),
+    );
+  }
+
   final DateTime startDate;
   final DateTime effectiveStartDate;
   final DateTime endDate;
@@ -351,22 +505,87 @@ class DateCalculationResultModel {
 
 class DocumentTemplateOption {
   const DocumentTemplateOption({
+    required this.id,
     required this.templateKey,
     required this.name,
     required this.version,
-    required this.formatLabel,
-    required this.description,
-    required this.placeholdersCount,
+    required this.filePath,
+    required this.fileFormat,
+    required this.isFillable,
     required this.supportsPdfOverlay,
+    required this.category,
+    required this.description,
+    this.placeholders = const [],
+    this.checksum,
+    this.sourceUrl,
   });
 
+  factory DocumentTemplateOption.fromJson(
+    Map<String, dynamic> json, {
+    String? fallbackDescription,
+  }) {
+    final filePath = json['file_path'] as String? ?? '';
+    final templateKey = json['template_key'] as String;
+    final category = TemplateCategory.fromApiValue(json['category'] as String?);
+    final fileFormat = TemplateFileFormat.fromApiValue(
+      json['file_format'] as String?,
+      filePath: filePath,
+    );
+    final placeholdersRaw =
+        json['placeholders_json'] as List<dynamic>? ?? const [];
+    final rawDescription = (json['description'] as String?)?.trim();
+    final description = (rawDescription != null && rawDescription.isNotEmpty)
+        ? rawDescription
+        : (fallbackDescription ??
+            '${category.displayLabel} resmî şablon belgesi.');
+
+    return DocumentTemplateOption(
+      id: json['id'] as String,
+      templateKey: templateKey,
+      name: json['name'] as String,
+      version: json['version'] as String? ?? '1.0.0',
+      filePath: filePath,
+      fileFormat: fileFormat,
+      isFillable: json['is_fillable'] as bool? ?? false,
+      supportsPdfOverlay: json['supports_pdf_overlay'] as bool? ?? false,
+      category: category,
+      description: description,
+      placeholders: placeholdersRaw.map((e) => e.toString()).toList(),
+      checksum: json['checksum'] as String?,
+      sourceUrl: json['source_url'] as String?,
+    );
+  }
+
+  final String id;
   final String templateKey;
   final String name;
   final String version;
-  final String formatLabel;
-  final String description;
-  final int placeholdersCount;
+  final String filePath;
+  final TemplateFileFormat fileFormat;
+  final bool isFillable;
   final bool supportsPdfOverlay;
+  final TemplateCategory category;
+  final String description;
+  final List<String> placeholders;
+  final String? checksum;
+  final String? sourceUrl;
+
+  int get placeholdersCount => placeholders.length;
+
+  String get versionLabel =>
+      version.startsWith('v') ? version : 'v$version';
+
+  String get formatLabel {
+    if (supportsPdfOverlay) return 'PDF Overlay';
+    if (isFillable && fileFormat == TemplateFileFormat.docx) return 'DOCX / PDF';
+    return fileFormat == TemplateFileFormat.pdf ? 'PDF' : 'DOCX';
+  }
+
+  String get fileExtension =>
+      fileFormat == TemplateFileFormat.pdf ? 'pdf' : 'docx';
+
+  String get downloadFileName =>
+      '${templateKey}_v${version.replaceFirst(RegExp('^v'), '')}.$fileExtension';
 }
 
 class CitationModel {

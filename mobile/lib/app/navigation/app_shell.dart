@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:staj_yardimcisi/app/navigation/erciyes_app_bar.dart';
 import 'package:staj_yardimcisi/app/navigation/erciyes_bottom_nav_bar.dart';
@@ -27,6 +29,7 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _controller = InternshipFlowController();
+    unawaited(_controller.syncPublicData());
   }
 
   @override
