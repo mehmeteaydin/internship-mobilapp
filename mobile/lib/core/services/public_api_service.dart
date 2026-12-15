@@ -154,6 +154,40 @@ class PublicApiService {
     );
   }
 
+  Future<DownloadedDocument> generateDocument({
+    required Map<String, dynamic> payload,
+    required String fallbackFilename,
+    required String fallbackContentType,
+    String? authorizationToken,
+  }) async {
+    final uri = _buildUri('/api/v1/documents/generate');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      if (authorizationToken != null && authorizationToken.trim().isNotEmpty)
+        'X-Document-Authorization': authorizationToken.trim(),
+    };
+    final response = await _client
+        .post(
+          uri,
+          headers: headers,
+          body: jsonEncode(payload),
+        )
+        .timeout(timeout);
+    _ensureSuccess(response);
+
+    final disposition = response.headers['content-disposition'] ?? '';
+    final filename = _extractFilename(disposition) ?? fallbackFilename;
+    final contentType =
+        response.headers['content-type'] ?? fallbackContentType;
+
+    return DownloadedDocument(
+      bytes: response.bodyBytes,
+      filename: filename,
+      contentType: contentType,
+      downloadUrl: uri.toString(),
+    );
+  }
+
   Future<DateCalculationResultModel> calculateDates({
     required DateTime startDate,
     required int targetWorkDays,

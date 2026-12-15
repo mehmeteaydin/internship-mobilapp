@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,8 @@ import 'package:http/testing.dart';
 import 'package:staj_yardimcisi/app/app.dart';
 import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
+import 'package:staj_yardimcisi/core/services/file_download_helper.dart';
+import 'package:staj_yardimcisi/core/services/file_download_helper_io.dart';
 import 'package:staj_yardimcisi/core/services/public_api_service.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_theme.dart';
@@ -309,6 +313,97 @@ void main() {
         find.textContaining('staj_yurtdisi_dilekce.pdf'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('Mobile file download & generateDocument', () {
+    test('sanitizeDownloadFilename removes path separators and leading dots',
+        () {
+      expect(
+        sanitizeDownloadFilename('../../gizli/staj\\formu.pdf'),
+        '____gizli_staj_formu.pdf',
+      );
+      expect(sanitizeDownloadFilename('..'), 'staj_belgesi.bin');
+      expect(
+        sanitizeDownloadFilename('erciyes_control_form_v3.1.0.pdf'),
+        'erciyes_control_form_v3.1.0.pdf',
+      );
+    });
+
+    test('PublicApiService.generateDocument posts JSON and headers', () async {
+      late http.Request capturedRequest;
+      final mockClient = MockClient((http.Request request) async {
+        capturedRequest = request;
+        return http.Response.bytes(
+          utf8.encode('%PDF-1.4\nGenerated'),
+          200,
+          headers: const {
+            'content-type': 'application/pdf',
+            'content-disposition':
+                'attachment; filename="erciyes_zorunlu_1030520145.pdf"',
+          },
+        );
+      });
+
+      final api = PublicApiService(
+        client: mockClient,
+        baseUrl: 'http://localhost:8000',
+      );
+      addTearDown(api.dispose);
+
+      final doc = await api.generateDocument(
+        payload: const {
+          'period_id': 'Y3_SUM',
+          'template_key': 'erciyes_mandatory_internship_form',
+          'output_format': 'pdf',
+        },
+        fallbackFilename: 'fallback.pdf',
+        fallbackContentType: 'application/pdf',
+        authorizationToken: 'hmac-token-123',
+      );
+
+      expect(capturedRequest.method, 'POST');
+      expect(capturedRequest.url.path, '/api/v1/documents/generate');
+      expect(
+        capturedRequest.headers['X-Document-Authorization'],
+        'hmac-token-123',
+      );
+      expect(doc.filename, 'erciyes_zorunlu_1030520145.pdf');
+      expect(doc.contentType, 'application/pdf');
+      expect(doc.bytes, isNotEmpty);
+    });
+
+    test(
+        'saveFileBytesToDirectory writes bytes and deduplicates colliding names',
+        () async {
+      final tempDir =
+          await Directory.systemTemp.createTemp('staj_download_test_');
+      addTearDown(() async {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+
+      final first = await saveFileBytesToDirectory(
+        directory: tempDir,
+        locationLabel: 'Test İndirilenler',
+        bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+        filename: 'test.pdf',
+      );
+      expect(first.saved, isTrue);
+      expect(first.filePath, isNotNull);
+      expect(first.locationLabel, 'Test İndirilenler');
+      expect(File(first.filePath!).readAsBytesSync(), [1, 2, 3, 4]);
+
+      final second = await saveFileBytesToDirectory(
+        directory: tempDir,
+        locationLabel: 'Test İndirilenler',
+        bytes: Uint8List.fromList(<int>[5, 6, 7]),
+        filename: 'test.pdf',
+      );
+      expect(second.saved, isTrue);
+      expect(second.filePath, endsWith('test_1.pdf'));
+      expect(File(second.filePath!).readAsBytesSync(), [5, 6, 7]);
     });
   });
 }

@@ -13,6 +13,9 @@ class TemplateDownloadOutcome {
     required this.byteLength,
     required this.downloadUrl,
     required this.message,
+    this.contentType = 'application/octet-stream',
+    this.savedFilePath,
+    this.savedLocationLabel,
   });
 
   final bool succeeded;
@@ -22,6 +25,9 @@ class TemplateDownloadOutcome {
   final int byteLength;
   final String downloadUrl;
   final String message;
+  final String contentType;
+  final String? savedFilePath;
+  final String? savedLocationLabel;
 }
 
 /// Uygulama genelindeki sekmeler, uygunluk durumu, public takvim/şablon verileri ve hesaplanan staj tarihlerini yönetir.
@@ -183,21 +189,28 @@ class InternshipFlowController extends ChangeNotifier {
     final fallbackUrl = _apiService.templateDownloadUri(template.id).toString();
     try {
       final downloaded = await _apiService.downloadPublicTemplate(template);
-      final saved = await saveFileBytes(
+      final saveResult = await saveFileBytes(
         bytes: downloaded.bytes,
         filename: downloaded.filename,
         contentType: downloaded.contentType,
       );
       final sizeLabel = _formatBytes(downloaded.bytes.length);
+      final locationHint =
+          saveResult.saved && saveResult.locationLabel != null
+              ? ' (${saveResult.locationLabel} · $sizeLabel)'
+              : ' ($sizeLabel)';
       return TemplateDownloadOutcome(
         succeeded: true,
-        savedToDevice: saved,
+        savedToDevice: saveResult.saved,
         fromBackend: true,
         filename: downloaded.filename,
         byteLength: downloaded.bytes.length,
         downloadUrl: downloaded.downloadUrl,
-        message: saved
-            ? '${downloaded.filename} indirildi ($sizeLabel).'
+        contentType: downloaded.contentType,
+        savedFilePath: saveResult.filePath,
+        savedLocationLabel: saveResult.locationLabel,
+        message: saveResult.saved
+            ? '${downloaded.filename} cihaza kaydedildi$locationHint.'
             : '${downloaded.filename} sunucudan alındı ($sizeLabel).',
       );
     } catch (_) {
@@ -212,6 +225,93 @@ class InternshipFlowController extends ChangeNotifier {
             'Canlı sunucuya ulaşılamadı (${_apiService.baseUrl}). Şablon yolu: /api/v1/documents/templates/${template.id}/download',
       );
     }
+  }
+
+  Future<TemplateDownloadOutcome> generateAndDownloadDocument({
+    required DocumentTemplateOption template,
+    required String outputExtension,
+    required Map<String, dynamic> payload,
+    String? authorizationToken,
+  }) async {
+    final fallbackFilename = '${template.templateKey}.$outputExtension';
+    final fallbackContentType = outputExtension == 'pdf'
+        ? 'application/pdf'
+        : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+    try {
+      final generated = await _apiService.generateDocument(
+        payload: payload,
+        fallbackFilename: fallbackFilename,
+        fallbackContentType: fallbackContentType,
+        authorizationToken: authorizationToken,
+      );
+      final saveResult = await saveFileBytes(
+        bytes: generated.bytes,
+        filename: generated.filename,
+        contentType: generated.contentType,
+      );
+      final sizeLabel = _formatBytes(generated.bytes.length);
+      final locationHint =
+          saveResult.saved && saveResult.locationLabel != null
+              ? ' (${saveResult.locationLabel} · $sizeLabel)'
+              : ' ($sizeLabel)';
+      return TemplateDownloadOutcome(
+        succeeded: true,
+        savedToDevice: saveResult.saved,
+        fromBackend: true,
+        filename: generated.filename,
+        byteLength: generated.bytes.length,
+        downloadUrl: generated.downloadUrl,
+        contentType: generated.contentType,
+        savedFilePath: saveResult.filePath,
+        savedLocationLabel: saveResult.locationLabel,
+        message: saveResult.saved
+            ? '${generated.filename} üretildi ve cihaza kaydedildi$locationHint.'
+            : '${generated.filename} sunucudan üretildi ($sizeLabel).',
+      );
+    } on PublicApiException {
+      final fallback = await downloadOfficialTemplate(template);
+      if (fallback.succeeded) {
+        return TemplateDownloadOutcome(
+          succeeded: true,
+          savedToDevice: fallback.savedToDevice,
+          fromBackend: fallback.fromBackend,
+          filename: fallback.filename,
+          byteLength: fallback.byteLength,
+          downloadUrl: fallback.downloadUrl,
+          contentType: fallback.contentType,
+          savedFilePath: fallback.savedFilePath,
+          savedLocationLabel: fallback.savedLocationLabel,
+          message:
+              'Canlı HMAC yetkisi bulunmadığı için boş resmî şablon indirildi: ${fallback.message}',
+        );
+      }
+      return fallback;
+    } catch (_) {
+      return TemplateDownloadOutcome(
+        succeeded: false,
+        savedToDevice: false,
+        fromBackend: false,
+        filename: fallbackFilename,
+        byteLength: 0,
+        downloadUrl: '${_apiService.baseUrl}/api/v1/documents/generate',
+        contentType: fallbackContentType,
+        message:
+            'Canlı belge sunucusuna ulaşılamadı (${_apiService.baseUrl}). Boş şablonu Resmî Katalog sekmesinden indirebilirsiniz.',
+      );
+    }
+  }
+
+  Future<bool> shareDownloadedOutcome(TemplateDownloadOutcome outcome) async {
+    final path = outcome.savedFilePath;
+    if (path == null || path.isEmpty) {
+      return false;
+    }
+    return shareSavedFile(
+      filePath: path,
+      filename: outcome.filename,
+      contentType: outcome.contentType,
+    );
   }
 
   static String _formatBytes(int bytes) {
