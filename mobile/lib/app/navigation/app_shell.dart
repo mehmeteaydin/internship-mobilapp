@@ -29,7 +29,7 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _controller = InternshipFlowController();
-    unawaited(_controller.refreshAcademicCalendar());
+    unawaited(_controller.syncPublicData());
   }
 
   @override

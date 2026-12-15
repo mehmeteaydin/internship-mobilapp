@@ -29,7 +29,7 @@ abstract final class ErciyesMockData {
       badge: 'ZERO-RETENTION GÜVENCESİ',
       title: 'Tek Tıkla Resmi Erciyes Staj Formlarını Üretin',
       subtitle:
-          'Uygunluk onayı sonrası Zorunlu Staj Formu, Başvuru Kontrol Formu ve SGK dilekçenizi DOCX/PDF olarak hazırlayın.',
+          'Uygunluk onayı sonrası Zorunlu Staj Formu ve Kontrol Formunu üretin; ayrıca tüm 15 resmî dilekçe, kılavuz ve TR/EN rapor şablonlarını indirin.',
       ctaLabel: 'Belgeleri Görüntüle',
       targetTabIndex: 3,
     ),
@@ -443,36 +443,301 @@ abstract final class ErciyesMockData {
 
   static const List<DocumentTemplateOption> documentTemplates = [
     DocumentTemplateOption(
-      templateKey: 'internship_application_form',
-      name: 'Zorunlu Staj Başvuru ve SGK Talep Formu',
-      version: 'v3.1.0',
-      formatLabel: 'DOCX / PDF',
-      description:
-          'Öğrenci, kurum ve SGK bilgilerini içeren standart başvuru formu.',
-      placeholdersCount: 21,
-      supportsPdfOverlay: false,
-    ),
-    DocumentTemplateOption(
+      id: 'tpl-erciyes-mandatory-v31',
       templateKey: 'erciyes_mandatory_internship_form',
       name: 'Erciyes Zorunlu Staj Formu (Resmî Şablon)',
-      version: 'v3.1.0',
-      formatLabel: 'DOCX / PDF',
-      description:
-          'Bölüm başkanlığı ve işletme onay alanlarını içeren Erciyes resmî zorunlu staj formu.',
-      placeholdersCount: 24,
+      version: '3.1.0',
+      filePath: 'assets/templates/erciyes_zorunlu_staj_formu_template.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: true,
       supportsPdfOverlay: false,
+      category: TemplateCategory.applicationForm,
+      checksum:
+          'sha256:076c6c08649f6474d8bb76407435293cced3ef223dd06931dd9c7a0e4af4ab64',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/3f4e5c31-8120-4883-9041-bb15fd2aed36-1.docx',
+      placeholders: [
+        'academic_year',
+        'address',
+        'company_activity_area',
+        'company_address',
+        'company_email',
+        'company_name',
+        'company_phone',
+        'email',
+        'end_date',
+        'phone',
+        'start_date',
+        'student_name',
+        'student_no',
+        'supervisor_email',
+        'supervisor_name',
+        'supervisor_phone',
+        'supervisor_title',
+        'weekly_work_days',
+        'work_days',
+      ],
+      description:
+          'Öğrenci ve kurum bilgilerini otomatik doldurarak DOCX/PDF üretilebilen resmî Erciyes Zorunlu Staj Formu.',
     ),
     DocumentTemplateOption(
+      id: 'tpl-erciyes-control-v31',
       templateKey: 'erciyes_control_form',
       name: 'Erciyes Staj Başvuru Kontrol Formu',
-      version: 'v3.1.0',
-      formatLabel: 'PDF Overlay',
-      description:
-          'Orijinal PDF kontrol formu üzerine RAM içinde yerleştirilen kontrol listesi ve önceki staj özeti.',
-      placeholdersCount: 14,
+      version: '3.1.0',
+      filePath: 'assets/templates/staj_basvuru_kontrol_formu.pdf',
+      fileFormat: TemplateFileFormat.pdf,
+      isFillable: true,
       supportsPdfOverlay: true,
+      category: TemplateCategory.applicationForm,
+      checksum:
+          'sha256:52fe8c7ee3b065ee519244ff7e620459e701c1db3827f47afdea5558350217ad',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/staj-basvuru-kontrol-formuu.pdf',
+      placeholders: [
+        'application_date',
+        'checklist_company_agreement_box',
+        'checklist_docs_box',
+        'checklist_engineer_box',
+        'checklist_rejected_resubmission_box',
+        'checklist_same_company_approval_box',
+        'has_previous_internship_no_box',
+        'has_previous_internship_yes_box',
+        'prev_internship_1_company',
+        'prev_internship_1_days',
+        'prev_internship_2_company',
+        'prev_internship_2_days',
+        'student_name',
+        'student_no',
+      ],
+      description:
+          'Önceki staj bilgisi, kontrol kutucukları ve öğrenci imzası alanları PDF overlay ile doldurulan resmî kontrol formu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-abroad-petition-v10',
+      templateKey: 'erciyes_abroad_petition',
+      name: 'Yurtdışı Staj Dilekçesi',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/staj_yurtdisi_dilekce.pdf',
+      fileFormat: TemplateFileFormat.pdf,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.petition,
+      checksum:
+          'sha256:236b15c454c2a46d83e81b02dcd110e0faec29bd37a27e7938e9a3e06aab42ed',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/staj-yurtdisi-dilekce.pdf',
+      description:
+          'Yurtdışında staj yapacak öğrencilerin bölüm başkanlığına sunması gereken resmî dilekçe örneği.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-exemption-petition-v10',
+      templateKey: 'erciyes_exemption_petition',
+      name: 'Staj Muafiyet Dilekçesi',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/staj_muafiyet_dilekce.pdf',
+      fileFormat: TemplateFileFormat.pdf,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.petition,
+      checksum:
+          'sha256:2cdbb59199d184d086b35841927a0bcd28cf68c4f1da1ae7c29540897c649fca',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/staj-muafiyet-dilekce.pdf',
+      description:
+          'Önceki çalışmaya dayalı staj muafiyeti başvuruları için resmî dilekçe formu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-report-guide-v10',
+      templateKey: 'erciyes_report_writing_guide',
+      name: 'Staj Raporu Yazım Kılavuzu',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/staj_raporu_yazim_kilavuzu.pdf',
+      fileFormat: TemplateFileFormat.pdf,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.guide,
+      checksum:
+          'sha256:c569a2567cf478cea5376f6c7a4bec976b277504a1651e0843c6c28cc155801b',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/stajraporuyazimkilavuzu.pdf',
+      description:
+          'Yazılım Mühendisliği bölümü resmî staj raporu biçimlendirme ve yazım kuralları kılavuzu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-report-sample-tr-v10',
+      templateKey: 'erciyes_report_sample_tr',
+      name: 'Rapor Örneği (Türkçe)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/rapor_ornegi_tr.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportTr,
+      checksum:
+          'sha256:29d82e524f71533b886c26d5af2e2553611e25eb36e4a0b2441830f82e0be562',
+      sourceUrl: 'https://ym.erciyes.edu.tr/Dosya/MainContent/rapor.docx',
+      description: 'Türkçe staj defteri / raporu ana içerik şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-cover-tr-v10',
+      templateKey: 'erciyes_cover_tr',
+      name: 'Dış Kapak (Türkçe)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/dis_kapak_tr.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportTr,
+      checksum:
+          'sha256:23efcefbf02e25b1e1a007656db52e06526762f3f25854946ce2a045826c82ae',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/f2d160d2-6e78-4389-b584-7872ddf5979d.docx',
+      description: 'Türkçe staj raporu resmî dış kapak sayfası şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-first-page-tr-v10',
+      templateKey: 'erciyes_first_page_tr',
+      name: 'Birinci Sayfa (Türkçe)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/birinci_sayfa_tr.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportTr,
+      checksum:
+          'sha256:7d503ae7f8588dd884c92c8447b1367f7df4cfaca4e6ef94e864f27bd918dcce',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/birinci-sayfa.docx',
+      description:
+          'Türkçe staj raporu birinci sayfa (öğrenci ve staj özeti) şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-second-page-tr-v10',
+      templateKey: 'erciyes_second_page_tr',
+      name: 'İkinci Sayfa (Türkçe)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/ikinci_sayfa_tr.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportTr,
+      checksum:
+          'sha256:3f39f6d282eba292691541f1cc540fd29da3589c46cb368e2eef77aba131a845',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/49f59c10-89fa-4f73-9073-b45d7f4a164c.docx',
+      description:
+          'Türkçe staj raporu ikinci sayfa (devam ve değerlendirme) şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-third-page-tr-v10',
+      templateKey: 'erciyes_third_page_tr',
+      name: 'Üçüncü Sayfa (Türkçe)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/ucuncu_sayfa_tr.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportTr,
+      checksum:
+          'sha256:3f399ae5d7c0a078ec522021674091e8318086255cda41bfbd9c95d632633399',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/ucuncu-sayfa.docx',
+      description:
+          'Türkçe staj raporu üçüncü sayfa (kurum onay ve sicil) şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-report-sample-en-v10',
+      templateKey: 'erciyes_report_sample_en',
+      name: 'Rapor Örneği (İngilizce)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/rapor_ornegi_en.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportEn,
+      checksum:
+          'sha256:72853fdb2b71469e99ff1a2af80d46d2be3e2f882b4c33e125ccbb788dd03d98',
+      sourceUrl: 'https://ym.erciyes.edu.tr/Dosya/MainContent/raporen.docx',
+      description: 'İngilizce staj raporu ana içerik şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-cover-en-v10',
+      templateKey: 'erciyes_cover_en',
+      name: 'Dış Kapak (İngilizce)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/dis_kapak_en.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportEn,
+      checksum:
+          'sha256:15ddf3cabcdb07a572063799efb3c4505920a9c5294181da63071872de623a5b',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/dis-kapaken.docx',
+      description: 'İngilizce staj raporu dış kapak sayfası şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-first-page-en-v10',
+      templateKey: 'erciyes_first_page_en',
+      name: 'Birinci Sayfa (İngilizce)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/birinci_sayfa_en.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportEn,
+      checksum:
+          'sha256:1e85ac7ce77ff7ef994edfa04da6f62f971a56c2979f4f74f7183f160eaa4b74',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/birinci-sayfaen.docx',
+      description: 'İngilizce staj raporu birinci sayfa şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-second-page-en-v10',
+      templateKey: 'erciyes_second_page_en',
+      name: 'İkinci Sayfa (İngilizce)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/ikinci_sayfa_en.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportEn,
+      checksum:
+          'sha256:a12ad3943e1a8c67fb8b21c3753438ffc33458b402e4be3fd00cdf85ca5f3ffd',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/ikinci-sayfaen.docx',
+      description: 'İngilizce staj raporu ikinci sayfa şablonu.',
+    ),
+    DocumentTemplateOption(
+      id: 'tpl-erciyes-third-page-en-v10',
+      templateKey: 'erciyes_third_page_en',
+      name: 'Üçüncü Sayfa (İngilizce)',
+      version: '1.0.0',
+      filePath: 'assets/templates/erciyes/ucuncu_sayfa_en.docx',
+      fileFormat: TemplateFileFormat.docx,
+      isFillable: false,
+      supportsPdfOverlay: false,
+      category: TemplateCategory.reportEn,
+      checksum:
+          'sha256:fa049fdf5099d7e2d82353265462455dde29df81ab792e715d20f23c5b25b8e0',
+      sourceUrl:
+          'https://ym.erciyes.edu.tr/Dosya/MainContent/ucuncu-sayfaen.docx',
+      description: 'İngilizce staj raporu üçüncü sayfa şablonu.',
     ),
   ];
+
+  static String descriptionForTemplateKey(
+    String templateKey,
+    TemplateCategory category,
+  ) {
+    for (final item in documentTemplates) {
+      if (item.templateKey == templateKey) {
+        return item.description;
+      }
+    }
+    return '${category.displayLabel} kategorisindeki resmî Erciyes staj belgesi.';
+  }
 
   static const List<String> quickQuestions = [
     'Başvuru evraklarını en geç kaç gün önce teslim etmeliyim?',

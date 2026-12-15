@@ -12,6 +12,72 @@ enum PeriodType { sem, sum }
 
 enum DayType { publicHoliday, religiousHoliday, universityAdminHoliday }
 
+enum TemplateFileFormat {
+  docx,
+  pdf;
+
+  static TemplateFileFormat fromApiValue(String? raw, {String? filePath}) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    if (normalized == 'pdf') return TemplateFileFormat.pdf;
+    if (normalized == 'docx') return TemplateFileFormat.docx;
+    if ((filePath ?? '').trim().toLowerCase().endsWith('.pdf')) {
+      return TemplateFileFormat.pdf;
+    }
+    return TemplateFileFormat.docx;
+  }
+}
+
+enum TemplateCategory {
+  applicationForm,
+  petition,
+  guide,
+  reportTr,
+  reportEn,
+  other;
+
+  String get apiValue {
+    switch (this) {
+      case TemplateCategory.applicationForm:
+        return 'application_form';
+      case TemplateCategory.petition:
+        return 'petition';
+      case TemplateCategory.guide:
+        return 'guide';
+      case TemplateCategory.reportTr:
+        return 'report_tr';
+      case TemplateCategory.reportEn:
+        return 'report_en';
+      case TemplateCategory.other:
+        return 'other';
+    }
+  }
+
+  String get displayLabel {
+    switch (this) {
+      case TemplateCategory.applicationForm:
+        return 'Başvuru Formu';
+      case TemplateCategory.petition:
+        return 'Dilekçe';
+      case TemplateCategory.guide:
+        return 'Yazım Kılavuzu';
+      case TemplateCategory.reportTr:
+        return 'Rapor (TR)';
+      case TemplateCategory.reportEn:
+        return 'Rapor (EN)';
+      case TemplateCategory.other:
+        return 'Diğer';
+    }
+  }
+
+  static TemplateCategory fromApiValue(String? raw) {
+    final normalized = (raw ?? '').trim().toLowerCase();
+    for (final cat in TemplateCategory.values) {
+      if (cat.apiValue == normalized) return cat;
+    }
+    return TemplateCategory.other;
+  }
+}
+
 enum AssistantStatus {
   answered,
   conflictDetected,
@@ -439,22 +505,87 @@ class DateCalculationResultModel {
 
 class DocumentTemplateOption {
   const DocumentTemplateOption({
+    required this.id,
     required this.templateKey,
     required this.name,
     required this.version,
-    required this.formatLabel,
-    required this.description,
-    required this.placeholdersCount,
+    required this.filePath,
+    required this.fileFormat,
+    required this.isFillable,
     required this.supportsPdfOverlay,
+    required this.category,
+    required this.description,
+    this.placeholders = const [],
+    this.checksum,
+    this.sourceUrl,
   });
 
+  factory DocumentTemplateOption.fromJson(
+    Map<String, dynamic> json, {
+    String? fallbackDescription,
+  }) {
+    final filePath = json['file_path'] as String? ?? '';
+    final templateKey = json['template_key'] as String;
+    final category = TemplateCategory.fromApiValue(json['category'] as String?);
+    final fileFormat = TemplateFileFormat.fromApiValue(
+      json['file_format'] as String?,
+      filePath: filePath,
+    );
+    final placeholdersRaw =
+        json['placeholders_json'] as List<dynamic>? ?? const [];
+    final rawDescription = (json['description'] as String?)?.trim();
+    final description = (rawDescription != null && rawDescription.isNotEmpty)
+        ? rawDescription
+        : (fallbackDescription ??
+            '${category.displayLabel} resmî şablon belgesi.');
+
+    return DocumentTemplateOption(
+      id: json['id'] as String,
+      templateKey: templateKey,
+      name: json['name'] as String,
+      version: json['version'] as String? ?? '1.0.0',
+      filePath: filePath,
+      fileFormat: fileFormat,
+      isFillable: json['is_fillable'] as bool? ?? false,
+      supportsPdfOverlay: json['supports_pdf_overlay'] as bool? ?? false,
+      category: category,
+      description: description,
+      placeholders: placeholdersRaw.map((e) => e.toString()).toList(),
+      checksum: json['checksum'] as String?,
+      sourceUrl: json['source_url'] as String?,
+    );
+  }
+
+  final String id;
   final String templateKey;
   final String name;
   final String version;
-  final String formatLabel;
-  final String description;
-  final int placeholdersCount;
+  final String filePath;
+  final TemplateFileFormat fileFormat;
+  final bool isFillable;
   final bool supportsPdfOverlay;
+  final TemplateCategory category;
+  final String description;
+  final List<String> placeholders;
+  final String? checksum;
+  final String? sourceUrl;
+
+  int get placeholdersCount => placeholders.length;
+
+  String get versionLabel =>
+      version.startsWith('v') ? version : 'v$version';
+
+  String get formatLabel {
+    if (supportsPdfOverlay) return 'PDF Overlay';
+    if (isFillable && fileFormat == TemplateFileFormat.docx) return 'DOCX / PDF';
+    return fileFormat == TemplateFileFormat.pdf ? 'PDF' : 'DOCX';
+  }
+
+  String get fileExtension =>
+      fileFormat == TemplateFileFormat.pdf ? 'pdf' : 'docx';
+
+  String get downloadFileName =>
+      '${templateKey}_v${version.replaceFirst(RegExp('^v'), '')}.$fileExtension';
 }
 
 class CitationModel {
