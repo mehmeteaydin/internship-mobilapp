@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
@@ -12,6 +11,7 @@ import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 class WorkdayCalculatorCard extends StatelessWidget {
   const WorkdayCalculatorCard({
     super.key,
+    required this.periods,
     required this.startDate,
     required this.targetWorkDays,
     required this.workdayModeIndex,
@@ -22,6 +22,7 @@ class WorkdayCalculatorCard extends StatelessWidget {
     required this.onChangePeriod,
   });
 
+  final List<AcademicPeriodModel> periods;
   final DateTime startDate;
   final int targetWorkDays;
   final int workdayModeIndex; // 0: 5 gün, 1: 6 gün
@@ -51,8 +52,10 @@ class WorkdayCalculatorCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final periods = ErciyesMockData.academicPeriods;
     const presets = [20, 30, 40];
+    final String? effectivePeriodId = periods.any((p) => p.id == selectedPeriodId)
+        ? selectedPeriodId
+        : (periods.isNotEmpty ? periods.first.id : null);
 
     return SectionCard(
       title: 'Staj İş Günü Hesaplayıcı',
@@ -180,7 +183,8 @@ class WorkdayCalculatorCard extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
-            initialValue: selectedPeriodId,
+            key: ValueKey<String?>(effectivePeriodId),
+            initialValue: effectivePeriodId,
             isExpanded: true,
             decoration: const InputDecoration(
               prefixIcon: Icon(

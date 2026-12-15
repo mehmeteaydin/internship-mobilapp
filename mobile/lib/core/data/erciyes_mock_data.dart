@@ -275,6 +275,26 @@ abstract final class ErciyesMockData {
 
   static final List<AcademicPeriodModel> academicPeriods = [
     AcademicPeriodModel(
+      id: 'Y1_SEM',
+      academicYear: '2026-2027',
+      academicYearIndex: 1,
+      periodType: PeriodType.sem,
+      startDate: DateTime(2027, 1, 18),
+      endDate: DateTime(2027, 2, 12),
+      internshipStartDate: DateTime(2027, 1, 18),
+      internshipEndDate: DateTime(2027, 2, 12),
+    ),
+    AcademicPeriodModel(
+      id: 'Y1_SUM',
+      academicYear: '2026-2027',
+      academicYearIndex: 1,
+      periodType: PeriodType.sum,
+      startDate: DateTime(2027, 6, 14),
+      endDate: DateTime(2027, 9, 10),
+      internshipStartDate: DateTime(2027, 6, 21),
+      internshipEndDate: DateTime(2027, 9, 4),
+    ),
+    AcademicPeriodModel(
       id: 'Y2_SEM',
       academicYear: '2026-2027',
       academicYearIndex: 2,
@@ -315,9 +335,29 @@ abstract final class ErciyesMockData {
       internshipEndDate: DateTime(2027, 9, 4),
     ),
     AcademicPeriodModel(
+      id: 'Y4_SEM',
+      academicYear: '2026-2027',
+      academicYearIndex: 4,
+      periodType: PeriodType.sem,
+      startDate: DateTime(2027, 1, 18),
+      endDate: DateTime(2027, 2, 12),
+      internshipStartDate: DateTime(2027, 1, 18),
+      internshipEndDate: DateTime(2027, 2, 12),
+    ),
+    AcademicPeriodModel(
       id: 'Y4_SUM',
       academicYear: '2026-2027',
       academicYearIndex: 4,
+      periodType: PeriodType.sum,
+      startDate: DateTime(2027, 6, 14),
+      endDate: DateTime(2027, 9, 10),
+      internshipStartDate: DateTime(2027, 6, 21),
+      internshipEndDate: DateTime(2027, 9, 4),
+    ),
+    AcademicPeriodModel(
+      id: 'Y5_SUM',
+      academicYear: '2026-2027',
+      academicYearIndex: 5,
       periodType: PeriodType.sum,
       startDate: DateTime(2027, 6, 14),
       endDate: DateTime(2027, 9, 10),
@@ -328,68 +368,76 @@ abstract final class ErciyesMockData {
 
   static final List<CalendarHolidayModel> officialHolidays2027 = [
     CalendarHolidayModel(
-      id: 'hol-1',
+      id: 'cal-2027-01-01',
       date: DateTime(2027, 1, 1),
-      name: 'Yılbaşı Resmî Tatili',
+      name: 'Yılbaşı',
       dayType: DayType.publicHoliday,
       isHalfDay: false,
-      source: '2429 Sayılı Ulusal Bayram ve Genel Tatiller Kanunu',
+      isWorkdayOverride: false,
+      source: 'Resmî Gazete',
     ),
     CalendarHolidayModel(
-      id: 'hol-2',
+      id: 'cal-2027-03-08',
+      date: DateTime(2027, 3, 8),
+      name: 'Ramazan Bayramı Arifesi',
+      dayType: DayType.religiousHoliday,
+      isHalfDay: true,
+      isWorkdayOverride: true,
+      source: 'Komisyon Kararı 2026/03',
+    ),
+    CalendarHolidayModel(
+      id: 'cal-2027-04-23',
       date: DateTime(2027, 4, 23),
       name: 'Ulusal Egemenlik ve Çocuk Bayramı',
       dayType: DayType.publicHoliday,
       isHalfDay: false,
-      source: '2429 Sayılı Kanun',
+      isWorkdayOverride: false,
+      source: 'Resmî Gazete',
     ),
     CalendarHolidayModel(
-      id: 'hol-3',
-      date: DateTime(2027, 5, 1),
-      name: 'Emek ve Dayanışma Günü',
-      dayType: DayType.publicHoliday,
-      isHalfDay: false,
-      source: '2429 Sayılı Kanun',
-    ),
-    CalendarHolidayModel(
-      id: 'hol-4',
+      id: 'cal-2027-05-19',
       date: DateTime(2027, 5, 19),
-      name: 'Atatürk’ü Anma, Gençlik ve Spor Bayramı',
+      name: "Atatürk'ü Anma, Gençlik ve Spor Bayramı",
       dayType: DayType.publicHoliday,
       isHalfDay: false,
-      source: '2429 Sayılı Kanun',
+      isWorkdayOverride: false,
+      source: 'Resmî Gazete',
     ),
     CalendarHolidayModel(
-      id: 'hol-5',
+      id: 'cal-2027-07-15',
       date: DateTime(2027, 7, 15),
       name: 'Demokrasi ve Millî Birlik Günü',
       dayType: DayType.publicHoliday,
       isHalfDay: false,
-      source: '2429 Sayılı Kanun',
+      isWorkdayOverride: false,
+      source: 'Resmî Gazete',
     ),
     CalendarHolidayModel(
-      id: 'hol-6',
+      id: 'cal-2027-08-30',
       date: DateTime(2027, 8, 30),
       name: 'Zafer Bayramı',
       dayType: DayType.publicHoliday,
       isHalfDay: false,
-      source: '2429 Sayılı Kanun',
+      isWorkdayOverride: false,
+      source: 'Resmî Gazete',
     ),
     CalendarHolidayModel(
-      id: 'hol-7',
+      id: 'cal-2027-10-28',
       date: DateTime(2027, 10, 28),
-      name: 'Cumhuriyet Bayramı Arifesi (Yarım Gün)',
+      name: 'Cumhuriyet Bayramı Arifesi',
       dayType: DayType.publicHoliday,
       isHalfDay: true,
-      source: 'Karar 2026/03 · Tam iş günü sayılır',
+      isWorkdayOverride: true,
+      source: 'Komisyon Kararı 2026/03',
     ),
     CalendarHolidayModel(
-      id: 'hol-8',
+      id: 'cal-2027-10-29',
       date: DateTime(2027, 10, 29),
       name: 'Cumhuriyet Bayramı',
       dayType: DayType.publicHoliday,
       isHalfDay: false,
-      source: '2429 Sayılı Kanun',
+      isWorkdayOverride: false,
+      source: 'Resmî Gazete',
     ),
   ];
 
@@ -718,10 +766,12 @@ abstract final class ErciyesMockData {
     required int targetWorkDays,
     required int workdayMode,
     AcademicPeriodModel? selectedPeriod,
+    List<CalendarHolidayModel>? holidays,
   }) {
     final normalizedStart = DateTime(startDate.year, startDate.month, startDate.day);
+    final activeHolidays = holidays ?? officialHolidays2027;
     final holidayMap = <String, CalendarHolidayModel>{
-      for (final h in officialHolidays2027) _dateKey(h.date): h,
+      for (final h in activeHolidays) _dateKey(h.date): h,
     };
 
     var cursor = normalizedStart;
@@ -748,7 +798,7 @@ abstract final class ErciyesMockData {
         continue;
       }
 
-      if (holiday != null && !holiday.isHalfDay) {
+      if (holiday != null && !holiday.countsAsWorkday) {
         if (seenExcluded.add(key)) {
           excluded.add(
             HolidayImpactModel(
@@ -764,14 +814,14 @@ abstract final class ErciyesMockData {
         continue;
       }
 
-      if (holiday != null && holiday.isHalfDay && seenHalf.add(key)) {
+      if (holiday != null && holiday.countsAsWorkday && seenHalf.add(key)) {
         halfDays.add(
           HolidayImpactModel(
             date: cursor,
             name: holiday.name,
-            isHalfDay: true,
+            isHalfDay: holiday.isHalfDay,
             countedAsWorkday: true,
-            note: 'Karar 2026/03 · Tam iş günü sayıldı',
+            note: '${holiday.source} · Tam iş günü sayıldı',
           ),
         );
       }
