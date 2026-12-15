@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
 
 class PublicApiException implements Exception {
@@ -19,7 +21,21 @@ class PublicApiException implements Exception {
       'PublicApiException($statusCode${code != null ? ', $code' : ''}): $message';
 }
 
-/// Anonim öğrenci/mobil istemci için public FastAPI akademik takvim istemcisi.
+class DownloadedDocument {
+  const DownloadedDocument({
+    required this.bytes,
+    required this.filename,
+    required this.contentType,
+    required this.downloadUrl,
+  });
+
+  final Uint8List bytes;
+  final String filename;
+  final String contentType;
+  final String downloadUrl;
+}
+
+/// Anonim öğrenci/mobil istemci için public FastAPI endpoint istemcisi.
 class PublicApiService {
   PublicApiService({
     http.Client? client,
@@ -88,6 +104,56 @@ class PublicApiService {
         .toList();
   }
 
+  Future<List<DocumentTemplateOption>> fetchPublicTemplates({
+    String? templateKey,
+  }) async {
+    final query = <String, String>{
+      if (templateKey != null && templateKey.trim().isNotEmpty)
+        'template_key': templateKey.trim(),
+    };
+    final response = await _client
+        .get(_buildUri('/api/v1/documents/templates', query))
+        .timeout(timeout);
+    _ensureSuccess(response);
+
+    final decoded = jsonDecode(utf8.decode(response.bodyBytes)) as List<dynamic>;
+    return decoded.map((e) {
+      final map = e as Map<String, dynamic>;
+      final key = map['template_key'] as String? ?? '';
+      final category = TemplateCategory.fromApiValue(map['category'] as String?);
+      return DocumentTemplateOption.fromJson(
+        map,
+        fallbackDescription:
+            ErciyesMockData.descriptionForTemplateKey(key, category),
+      );
+    }).toList();
+  }
+
+  Uri templateDownloadUri(String templateId) {
+    return _buildUri('/api/v1/documents/templates/$templateId/download');
+  }
+
+  Future<DownloadedDocument> downloadPublicTemplate(
+    DocumentTemplateOption template,
+  ) async {
+    final uri = templateDownloadUri(template.id);
+    final response = await _client.get(uri).timeout(timeout);
+    _ensureSuccess(response);
+
+    final disposition = response.headers['content-disposition'] ?? '';
+    final filename =
+        _extractFilename(disposition) ?? template.downloadFileName;
+    final contentType =
+        response.headers['content-type'] ?? _defaultMimeFor(template);
+
+    return DownloadedDocument(
+      bytes: response.bodyBytes,
+      filename: filename,
+      contentType: contentType,
+      downloadUrl: uri.toString(),
+    );
+  }
+
   Future<DateCalculationResultModel> calculateDates({
     required DateTime startDate,
     required int targetWorkDays,
@@ -145,6 +211,23 @@ class PublicApiService {
       message: message,
       code: code,
     );
+  }
+
+  static String? _extractFilename(String contentDisposition) {
+    if (contentDisposition.isEmpty) return null;
+    final quoted = RegExp(r'filename="([^"]+)"', caseSensitive: false)
+        .firstMatch(contentDisposition);
+    if (quoted != null) return quoted.group(1);
+    final unquoted = RegExp(r'filename=([^;\s]+)', caseSensitive: false)
+        .firstMatch(contentDisposition);
+    return unquoted?.group(1);
+  }
+
+  static String _defaultMimeFor(DocumentTemplateOption template) {
+    if (template.fileFormat == TemplateFileFormat.pdf) {
+      return 'application/pdf';
+    }
+    return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   }
 
   static String _formatIsoDate(DateTime date) {
