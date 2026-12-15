@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from app.modules.rag_assistant.chunking import chunk_source_markdown
 from app.modules.rag_assistant.embeddings import EmbeddingProvider, build_default_embedder
 from app.modules.rag_assistant.guardrails import sanitize_error_summary
-from app.modules.rag_assistant.models import RagDocument, RagReindexJob
+from app.modules.rag_assistant.models import RagDocument, RagReindexJob, RagSource
 from app.modules.rag_assistant.repository import RagRepository
 
 logger = logging.getLogger("rag_assistant.worker")
@@ -29,6 +29,41 @@ def _as_utc(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+async def index_single_source(
+    repo: RagRepository,
+    source: RagSource,
+    embedder: EmbeddingProvider,
+) -> int:
+    """Chunk, embed, and activate RagDocument rows for one source; return indexed chunk count."""
+    chunks = chunk_source_markdown(source.id, source.raw_content)
+    embed_passages = getattr(embedder, "embed_passages", None)
+    texts = [c.content for c in chunks]
+    embeddings = (
+        await embed_passages(texts)
+        if callable(embed_passages)
+        else await embedder.embed_texts(texts)
+    )
+    docs = [
+        RagDocument(
+            source_id=source.id,
+            chunk_id=chunk.chunk_id,
+            source_title=source.source_title,
+            source_url=source.source_url,
+            article_no=chunk.article_no,
+            priority=source.priority,
+            published_at=source.published_at,
+            source_version=source.source_version,
+            content_hash=chunk.content_hash,
+            content=chunk.content,
+            embedding=embedding,
+            is_active=True,
+        )
+        for chunk, embedding in zip(chunks, embeddings)
+    ]
+    await repo.replace_source_documents(source.id, docs)
+    return len(docs)
 
 
 class RagReindexWorker:
@@ -131,33 +166,7 @@ class RagReindexWorker:
                 total_chunks = 0
 
                 for idx, source in enumerate(sources, start=1):
-                    chunks = chunk_source_markdown(source.id, source.raw_content)
-                    embed_passages = getattr(self.embedder, "embed_passages", None)
-                    texts = [c.content for c in chunks]
-                    embeddings = (
-                        await embed_passages(texts)
-                        if callable(embed_passages)
-                        else await self.embedder.embed_texts(texts)
-                    )
-                    docs = [
-                        RagDocument(
-                            source_id=source.id,
-                            chunk_id=chunk.chunk_id,
-                            source_title=source.source_title,
-                            source_url=source.source_url,
-                            article_no=chunk.article_no,
-                            priority=source.priority,
-                            published_at=source.published_at,
-                            source_version=source.source_version,
-                            content_hash=chunk.content_hash,
-                            content=chunk.content,
-                            embedding=embedding,
-                            is_active=True,
-                        )
-                        for chunk, embedding in zip(chunks, embeddings)
-                    ]
-                    await repo.replace_source_documents(source.id, docs)
-                    total_chunks += len(docs)
+                    total_chunks += await index_single_source(repo, source, self.embedder)
 
                     now = _utcnow()
                     job.processed_items = idx
@@ -211,7 +220,13 @@ class RagReindexWorker:
     async def run_forever(self, poll_interval_seconds: float = 2.0) -> None:
         logger.info("Starting rag-worker loop worker_id=%s", self.worker_id)
         while True:
-            did_work = await self.run_once()
+            try:
+                did_work = await self.run_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.exception("rag-worker iteration failed")
+                did_work = False
             if not did_work:
                 await asyncio.sleep(poll_interval_seconds)
 
