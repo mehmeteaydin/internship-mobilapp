@@ -1,0 +1,150 @@
+# Production Docker Compose stack for Staj Yardımcısı.
+# Required environment variables (provide via .env.prod or secret manager):
+#   POSTGRES_PASSWORD, ADMIN_JWT_SECRET, HMAC_KEYS_JSON, CORS_ORIGINS
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-staj_yardimcisi}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-staj_yardimcisi}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - internal
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+    restart: "no"
+    networks:
+      - internal
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: production
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?ADMIN_JWT_SECRET is required}
+      ADMIN_ACCESS_TOKEN_EXPIRE_MINUTES: ${ADMIN_ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      ADMIN_REFRESH_TOKEN_EXPIRE_DAYS: ${ADMIN_REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      ADMIN_REFRESH_COOKIE_NAME: ${ADMIN_REFRESH_COOKIE_NAME:-staj_admin_refresh}
+      ADMIN_REFRESH_COOKIE_SECURE: "true"
+      ADMIN_REFRESH_COOKIE_SAMESITE: ${ADMIN_REFRESH_COOKIE_SAMESITE:-lax}
+      ADMIN_REFRESH_COOKIE_PATH: /api/v1/admin/auth
+      HMAC_ACTIVE_KID: ${HMAC_ACTIVE_KID:-v1}
+      HMAC_KEYS_JSON: ${HMAC_KEYS_JSON:?HMAC_KEYS_JSON is required}
+      TRANSCRIPT_TOKEN_EXPIRE_MINUTES: ${TRANSCRIPT_TOKEN_EXPIRE_MINUTES:-15}
+      DOCUMENT_TOKEN_EXPIRE_MINUTES: ${DOCUMENT_TOKEN_EXPIRE_MINUTES:-10}
+      RATE_LIMIT_ENABLED: "true"
+      RATE_LIMIT_REQUESTS_PER_MINUTE: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-60}
+      LOGIN_RATE_LIMIT_REQUESTS_PER_MINUTE: ${LOGIN_RATE_LIMIT_REQUESTS_PER_MINUTE:-10}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-5242880}
+      TMPDIR: /tmp/staj_docs
+      TMPFS_DIR: /tmp/staj_docs
+      TEMPLATES_STORAGE_DIR: /app/storage/templates
+      LIBREOFFICE_TIMEOUT_SECONDS: ${LIBREOFFICE_TIMEOUT_SECONDS:-30}
+      RAG_LLM_API_URL: ${RAG_LLM_API_URL:-}
+      RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
+      RAG_LLM_MODEL: ${RAG_LLM_MODEL:-gpt-4o-mini}
+      RAG_EMBEDDER_BACKEND: ${RAG_EMBEDDER_BACKEND:-}
+      RAG_EMBEDDING_API_URL: ${RAG_EMBEDDING_API_URL:-}
+      RAG_EMBEDDING_API_KEY: ${RAG_EMBEDDING_API_KEY:-}
+      RAG_EMBEDDED_WORKER_ENABLED: "false"
+    tmpfs:
+      - /tmp/staj_docs:rw,noexec,nosuid,size=128m
+    volumes:
+      - ../assets:/app/assets:ro
+      - templates_data:/app/storage/templates
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - internal
+
+  rag-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["python", "-m", "app.modules.rag_assistant.reindex_worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      APP_ENV: production
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      RAG_LLM_API_URL: ${RAG_LLM_API_URL:-}
+      RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
+      RAG_LLM_MODEL: ${RAG_LLM_MODEL:-gpt-4o-mini}
+      RAG_EMBEDDER_BACKEND: ${RAG_EMBEDDER_BACKEND:-}
+      RAG_EMBEDDING_API_URL: ${RAG_EMBEDDING_API_URL:-}
+      RAG_EMBEDDING_API_KEY: ${RAG_EMBEDDING_API_KEY:-}
+      RAG_EMBEDDED_WORKER_ENABLED: "false"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib, sys; sys.exit(0 if 'reindex_worker' in pathlib.Path('/proc/1/cmdline').read_text(errors='ignore') else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    networks:
+      - internal
+
+  admin-web:
+    build:
+      context: ../admin-web
+      dockerfile: ../backend/deploy/admin-web.Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_USE_MOCK_API: "false"
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-80}:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    restart: unless-stopped
+    networks:
+      - internal
+
+volumes:
+  postgres_data:
+  templates_data:
+
+networks:
+  internal:
+    driver: bridge
