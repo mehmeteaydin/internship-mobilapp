@@ -8,6 +8,7 @@ WORKDIR /app
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
+    fonts-liberation \
     libreoffice-writer-nogui \
     && rm -rf /var/lib/apt/lists/*
 
@@ -17,6 +18,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY scripts ./scripts
 
 RUN groupadd --system appuser && useradd --system --gid appuser --create-home appuser \
     && mkdir -p /tmp/staj_docs /app/storage/templates && chown -R appuser:appuser /app /tmp/staj_docs /app/storage/templates
