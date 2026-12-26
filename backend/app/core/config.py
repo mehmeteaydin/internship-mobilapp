@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     rate_limit_enabled: bool = True
     rate_limit_requests_per_minute: int = 60
+    login_rate_limit_requests_per_minute: int = 10
+    trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
     max_upload_bytes: int = 5_242_880
     tmpfs_dir: str = "/tmp/staj_docs"
     templates_storage_dir: str = "storage/templates"
@@ -53,9 +55,9 @@ class Settings(BaseSettings):
     rag_embedded_worker_enabled: bool = True
     rag_embedded_worker_poll_seconds: float = 2.0
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "trusted_proxy_ips", mode="before")
     @classmethod
-    def _parse_cors_origins(cls, value: Any) -> list[str]:
+    def _parse_str_list(cls, value: Any) -> list[str]:
         if value is None:
             return []
         if isinstance(value, list):
@@ -69,7 +71,7 @@ class Settings(BaseSettings):
                 if isinstance(parsed, list):
                     return [str(item).strip() for item in parsed if str(item).strip()]
             return [item.strip() for item in stripped.split(",") if item.strip()]
-        raise ValueError("cors_origins must be a list or comma-separated string")
+        raise ValueError("value must be a list or comma-separated string")
 
     @property
     def hmac_keys(self) -> dict[str, str]:

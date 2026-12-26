@@ -36,6 +36,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     rate_limiter: InMemoryRateLimiter | None = None,
+    login_rate_limiter: InMemoryRateLimiter | None = None,
 ) -> FastAPI:
     effective_settings = settings or get_settings()
     configure_logging(effective_settings.log_level)
@@ -80,12 +81,18 @@ def create_app(
         max_requests=effective_settings.rate_limit_requests_per_minute,
         window_seconds=60,
     )
+    login_limiter = login_rate_limiter or InMemoryRateLimiter(
+        max_requests=effective_settings.login_rate_limit_requests_per_minute,
+        window_seconds=60,
+    )
 
     # Starlette wraps middlewares in LIFO order:
     # RequestIdMiddleware executes first, then CORSMiddleware, then RateLimitMiddleware.
     app.add_middleware(
         RateLimitMiddleware,
         limiter=limiter,
+        login_limiter=login_limiter,
+        trusted_proxy_ips=effective_settings.trusted_proxy_ips,
         enabled=effective_settings.rate_limit_enabled,
     )
     app.add_middleware(
