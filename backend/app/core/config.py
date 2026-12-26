@@ -4,7 +4,7 @@ import json
 from functools import lru_cache
 from typing import Annotated, Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -77,6 +77,47 @@ class Settings(BaseSettings):
         if not isinstance(parsed, dict):
             raise ValueError("HMAC_KEYS_JSON must decode to an object mapping kid -> secret")
         return {str(k): str(v) for k, v in parsed.items()}
+
+    @model_validator(mode="after")
+    def _validate_production_security(self) -> Settings:
+        if self.app_env.strip().lower() != "production":
+            return self
+
+        errors: list[str] = []
+
+        jwt_secret = self.admin_jwt_secret.strip()
+        if "change_me" in jwt_secret.lower():
+            errors.append("ADMIN_JWT_SECRET cannot contain default 'change_me' placeholder in production")
+        if len(jwt_secret.encode("utf-8")) < 32:
+            errors.append("ADMIN_JWT_SECRET must be at least 32 bytes in production")
+
+        try:
+            keys = self.hmac_keys
+        except (ValueError, json.JSONDecodeError) as exc:
+            errors.append(f"HMAC_KEYS_JSON is invalid in production: {exc}")
+            keys = {}
+
+        if not keys:
+            errors.append("HMAC_KEYS_JSON must define at least one key in production")
+        else:
+            if self.hmac_active_kid not in keys:
+                errors.append(f"HMAC_ACTIVE_KID '{self.hmac_active_kid}' is not present in HMAC_KEYS_JSON")
+            for kid, secret in keys.items():
+                if "change_me" in secret.lower():
+                    errors.append(f"HMAC key '{kid}' cannot contain default 'change_me' placeholder in production")
+                if len(secret.encode("utf-8")) < 32:
+                    errors.append(f"HMAC key '{kid}' must be at least 32 bytes in production")
+
+        if not self.admin_refresh_cookie_secure:
+            errors.append("ADMIN_REFRESH_COOKIE_SECURE must be true in production")
+
+        if any(origin.strip() == "*" for origin in self.cors_origins):
+            errors.append("CORS_ORIGINS cannot contain wildcard '*' in production")
+
+        if errors:
+            raise ValueError("Production configuration invalid: " + "; ".join(errors))
+
+        return self
 
 
 @lru_cache
