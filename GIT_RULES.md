@@ -36,15 +36,16 @@ Format: `<tip>/<geliştirici>-<kısa-konu>` (küçük harf, tire ile ayrılmış
 
 ## 3. Tutarlı Merge Stratejisi
 
-Daha önce `Squash` ve `Merge commit` karışık kullanıldığı için Network Graph'ta çifte commit'ler ve eşdeğer ama `unmerged` görünen eski branch'ler oluştu. Tek standart uygulanır:
+Daha önce `Squash` ve `Merge commit` karışık kullanıldığı için Network Graph'ta çifte commit'ler, no-op merge'ler ve eşdeğer ama `unmerged` görünen eski branch'ler oluştu. 2026-12-26 tarihli geçmiş temizliğiyle birlikte **yalnızca tek merge stratejisi** uygulanır:
 
 | Hedef | Strateji | Açıklama |
 |---|---|---|
-| `feat/*`, `fix/*`, `chore/*` → **`develop`** | **Squash and merge** | Her PR `develop`'a tek, temiz bir Conventional Commit olarak girer. |
-| **`develop`** → **`main`** (Release) | **Create a merge commit** | Release geçmişi korunur ve üzerine `vX.Y.Z` SemVer tag'i basılır. |
+| `feat/*`, `fix/*`, `chore/*` → **`develop`** | **Create a merge commit (`--no-ff`)** | Feature geçmişi ve branch çizgisi korunarak `develop`'a bağlanır. |
+| **`develop`** → **`main`** (Release) | **Create a merge commit (`--no-ff`)** | Release geçmişi korunur ve üzerine `vX.Y.Z` SemVer tag'i basılır. |
 
-- ❌ Bir PR `Squash` ile birleştirildiyse, kaynak branch'te kalan eski commit'leri tekrar başka bir branch'e veya `develop`'a merge etme — **hemen sil**.
-- ❌ Feature branch'ine `develop`'ı tekrar tekrar merge edip ardından `develop`'a merge commit atma. Güncelleme gerekiyorsa `git fetch origin && git merge origin/develop` sonrası PR'ı **Squash and merge** ile kapat.
+- ❌ GitHub PR arayüzünde **`Squash and merge`** ve **`Rebase and merge`** kullanılmaz (kapatılır).
+- ❌ `main` üzerinden feature branch açmak veya `main`'den `develop`'a ters merge atmak yasaktır.
+- ❌ Feature branch'ine `develop`'ı gereksiz yere tekrar tekrar merge etme; çakışma çözümü gerekiyorsa güncelleme sonrası PR'ı **`Create a merge commit`** ile kapat.
 
 ---
 
@@ -101,8 +102,9 @@ Ekip üyelerinden biri Cursor / Antigravity / Claude / Gemini ile çalışırken
 `mehmeteaydin/internship-mobilapp` → **Settings → Branches / General**:
 - [ ] **Default branch:** `main` (veya aktif geliştirme akışına göre korunmuş `develop` + `main`).
 - [ ] **General → Pull Requests:**
-  - `Allow squash merging` ✅ (Feature/Fix PR'ları için)
-  - `Allow merge commits` ✅ (Yalnızca `develop` → `main` release PR'ları için)
+  - `Allow merge commits` ✅ (Tek aktif strateji: `feat/fix/chore → develop` ve `develop → main`)
+  - `Allow squash merging` ❌ (Kapatıldı — çift commit ve kafa karışıklığını önlemek için)
+  - `Allow rebase merging` ❌ (Kapatıldı)
   - `Automatically delete head branches` ✅ (Zorunlu!)
 - [ ] **Branch Protection (`main`):**
   - Require a pull request before merging ✅ (Min 1 approval)
@@ -132,7 +134,7 @@ git add <ilgili-dosya-1> <ilgili-dosya-2>
 git commit -m "feat(<kapsam>): <kisa-ozet>"
 git push -u origin feat/<isim>-<konu>
 
-# 3. GitHub'da PR aç -> Review al -> "Squash and merge" ile birleştir (head branch otomatik silinsin)
+# 3. GitHub'da PR aç -> Review al -> "Create a merge commit" ile birleştir (head branch otomatik silinsin)
 
 # 4. Yereli temizlerken
 git checkout develop
@@ -140,3 +142,15 @@ git pull --ff-only origin develop
 git fetch origin --prune
 git branch -d feat/<isim>-<konu>
 ```
+
+---
+
+## 10. 2026-12-26 Git Geçmişi Temizliği & Ekip Senkronizasyonu
+
+Repo geçmişindeki çift/boş commit'ler, no-op ters merge (`c553235`) ve doğrudan `main`'e giren PR #10 temizlenerek içerik **tek satır değişmeden** doğru Git Flow'a oturtuldu (`develop` → `d5d0541`, `main` → `12bdcb8`).
+
+- **Korunan yedek branch'ler (silmeyin):** `backup/main-before-cleanup` (`d991a7c`), `backup/develop-before-cleanup` (`cba810d`).
+- **Diğer ekip üyelerinin (Kerem, Mehmet ve başka bilgisayardaki Tuncay) tek seferlik senkronizasyonu** *(proje kök dizinindeki terminalde çalıştırın)*:
+  ```bash
+  git fetch origin && git checkout main && git reset --hard origin/main && git checkout develop && git reset --hard origin/develop
+  ```
