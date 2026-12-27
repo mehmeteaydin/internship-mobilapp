@@ -53,9 +53,11 @@ export function AcademicCalendarPage() {
 
   const [newPeriod, setNewPeriod] = useState<AcademicPeriodRecord>(EMPTY_PERIOD);
   const [editingPeriod, setEditingPeriod] = useState<AcademicPeriodRecord | null>(null);
+  const [deletePeriodTarget, setDeletePeriodTarget] = useState<AcademicPeriodRecord | null>(null);
 
   const [newHoliday, setNewHoliday] = useState<Omit<CalendarDayRecord, "id">>(EMPTY_HOLIDAY);
   const [editingDay, setEditingDay] = useState<CalendarDayRecord | null>(null);
+  const [deleteDayTarget, setDeleteDayTarget] = useState<CalendarDayRecord | null>(null);
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -85,6 +87,7 @@ export function AcademicCalendarPage() {
     mutationFn: (id: string) => adminApi.deleteAcademicPeriod(id),
     onSuccess: async (_, id) => {
       setMsg(`${id} dönemi silindi.`);
+      setDeletePeriodTarget(null);
       await qc.invalidateQueries({ queryKey: ["academic-periods"] });
     },
     onError: (e) => setErr(formatApiError(e)),
@@ -114,6 +117,7 @@ export function AcademicCalendarPage() {
     mutationFn: (day: CalendarDayRecord) => adminApi.deleteCalendarDay(day.id),
     onSuccess: async (_, day) => {
       setMsg(`${day.date} tatil kaydı silindi.`);
+      setDeleteDayTarget(null);
       await qc.invalidateQueries({ queryKey: ["calendar-days"] });
     },
     onError: (e) => setErr(formatApiError(e)),
@@ -294,11 +298,7 @@ export function AcademicCalendarPage() {
                       variant="ghost"
                       size="sm"
                       disabled={deletePeriodMutation.isPending}
-                      onClick={() => {
-                        setErr(null);
-                        setMsg(null);
-                        deletePeriodMutation.mutate(p.id);
-                      }}
+                      onClick={() => setDeletePeriodTarget(p)}
                     >
                       <Trash2 className="h-4 w-4 text-red-600" />
                     </Button>
@@ -412,11 +412,7 @@ export function AcademicCalendarPage() {
                       variant="ghost"
                       size="sm"
                       disabled={deleteDayMutation.isPending}
-                      onClick={() => {
-                        setErr(null);
-                        setMsg(null);
-                        deleteDayMutation.mutate(d);
-                      }}
+                      onClick={() => setDeleteDayTarget(d)}
                     >
                       <Trash2 className="h-4 w-4 text-red-600" />
                     </Button>
@@ -600,6 +596,64 @@ export function AcademicCalendarPage() {
             </div>
           </div>
         )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deletePeriodTarget)}
+        onClose={() => setDeletePeriodTarget(null)}
+        title={`Akademik Dönemi Sil (${deletePeriodTarget?.id ?? ""})`}
+      >
+        <div className="space-y-4">
+          <Alert variant="danger">
+            <strong>{deletePeriodTarget?.id}</strong> ({deletePeriodTarget?.academic_year}) dönemi kalıcı olarak silinecektir.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeletePeriodTarget(null)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deletePeriodMutation.isPending}
+              onClick={() => {
+                if (!deletePeriodTarget) return;
+                setErr(null);
+                setMsg(null);
+                deletePeriodMutation.mutate(deletePeriodTarget.id);
+              }}
+            >
+              {deletePeriodMutation.isPending ? "Siliniyor..." : "Silmeyi Onayla"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteDayTarget)}
+        onClose={() => setDeleteDayTarget(null)}
+        title={`Tatil Kaydını Sil (${deleteDayTarget?.date ?? ""})`}
+      >
+        <div className="space-y-4">
+          <Alert variant="danger">
+            <strong>{deleteDayTarget?.name}</strong> ({deleteDayTarget?.date}) kaydı kalıcı olarak silinecektir.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteDayTarget(null)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteDayMutation.isPending}
+              onClick={() => {
+                if (!deleteDayTarget) return;
+                setErr(null);
+                setMsg(null);
+                deleteDayMutation.mutate(deleteDayTarget);
+              }}
+            >
+              {deleteDayMutation.isPending ? "Siliniyor..." : "Silmeyi Onayla"}
+            </Button>
+          </div>
+        </div>
       </Dialog>
     </div>
   );

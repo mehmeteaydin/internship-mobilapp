@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
-import { Alert, Table } from "@/components/ui/primitives";
+import { Alert, Dialog, Switch, Table } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/client";
 import type { DocumentTemplateRecord } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
@@ -40,9 +40,11 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 export function TemplatesPage() {
   const qc = useQueryClient();
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<DocumentTemplateRecord | null>(null);
   const query = useQuery({
-    queryKey: ["document-templates"],
-    queryFn: () => adminApi.listTemplates(),
+    queryKey: ["document-templates", includeArchived],
+    queryFn: () => adminApi.listTemplates(includeArchived),
   });
 
   const [templateKey, setTemplateKey] = useState("erciyes_mandatory_internship_form");
@@ -75,6 +77,7 @@ export function TemplatesPage() {
     mutationFn: (id: string) => adminApi.archiveTemplate(id),
     onSuccess: async () => {
       setMessage("Şablon arşivlendi.");
+      setArchiveTarget(null);
       await qc.invalidateQueries({ queryKey: ["document-templates"] });
     },
     onError: (err) => setError(formatApiError(err)),
@@ -162,6 +165,11 @@ export function TemplatesPage() {
             </div>
           </div>
 
+          <div className="flex items-center justify-end gap-2">
+            <Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
+            <Label>Arşivlenenleri Göster</Label>
+          </div>
+
           <Table>
             <thead>
               <tr className="border-b text-left text-xs text-slate-500">
@@ -175,7 +183,7 @@ export function TemplatesPage() {
             </thead>
             <tbody>
               {(query.data ?? [])
-                .filter((t) => !t.archived_at)
+                .filter((t) => includeArchived || !t.archived_at)
                 .map((tpl) => {
                   const fmt = (
                     tpl.file_format ?? (tpl.file_path.toLowerCase().endsWith(".pdf") ? "pdf" : "docx")
@@ -196,8 +204,20 @@ export function TemplatesPage() {
                         </div>
                       </td>
                       <td className="py-2.5 pr-3">
-                        <Badge variant={tpl.is_active ? "success" : "outline"}>
-                          {tpl.is_active ? "AKTİF ŞABLON" : "Pasif"}
+                        <Badge
+                          variant={
+                            tpl.archived_at
+                              ? "outline"
+                              : tpl.is_active
+                                ? "success"
+                                : "outline"
+                          }
+                        >
+                          {tpl.archived_at
+                            ? "ARŞİVLİ"
+                            : tpl.is_active
+                              ? "AKTİF ŞABLON"
+                              : "Pasif"}
                         </Badge>
                       </td>
                       <td className="py-2.5 pr-3 text-xs">
@@ -214,7 +234,7 @@ export function TemplatesPage() {
                         <Button variant="outline" size="sm" onClick={() => void handleDownload(tpl)}>
                           <Download className="h-3.5 w-3.5" /> İndir
                         </Button>
-                      {!tpl.is_active && (
+                      {!tpl.is_active && !tpl.archived_at && (
                         <>
                           <Button
                             size="sm"
@@ -231,11 +251,8 @@ export function TemplatesPage() {
                             variant="ghost"
                             size="sm"
                             disabled={activateMutation.isPending || archiveMutation.isPending}
-                            onClick={() => {
-                              setError(null);
-                              setMessage(null);
-                              archiveMutation.mutate(tpl.id);
-                            }}
+                            onClick={() => setArchiveTarget(tpl)}
+                            title="Şablonu Arşivle"
                           >
                             <Archive className="h-4 w-4 text-red-600" />
                           </Button>
@@ -249,6 +266,35 @@ export function TemplatesPage() {
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(archiveTarget)}
+        onClose={() => setArchiveTarget(null)}
+        title="Şablonu Arşivle"
+      >
+        <div className="space-y-4">
+          <Alert variant="warning">
+            <strong>{archiveTarget?.name}</strong> (v{archiveTarget?.version}) arşivlenecek ve aktif listeden çıkarılacaktır.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setArchiveTarget(null)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={archiveMutation.isPending}
+              onClick={() => {
+                if (!archiveTarget) return;
+                setError(null);
+                setMessage(null);
+                archiveMutation.mutate(archiveTarget.id);
+              }}
+            >
+              {archiveMutation.isPending ? "Arşivleniyor..." : "Arşivlemeyi Onayla"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useState } from "react";
 import {
   Background,
   Controls,
@@ -7,10 +7,10 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Download, Copy, Check } from "lucide-react";
-import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { configToMermaid, matrixToGraph } from "./matrixToGraph";
+import { Alert } from "@/components/ui/primitives";
+import { configToMermaid, graphToStandaloneSvg, matrixToGraph } from "./matrixToGraph";
 import type { RuleConfigV31 } from "../rule-matrix/schema";
 
 export function FlowchartCanvas({
@@ -23,12 +23,20 @@ export function FlowchartCanvas({
   const { nodes, edges } = useMemo(() => matrixToGraph(config), [config]);
   const mermaidText = useMemo(() => configToMermaid(config), [config]);
   const [copied, setCopied] = useState(false);
-  const flowWrapperRef = useRef<HTMLDivElement>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const handleCopyMermaid = async () => {
-    await navigator.clipboard?.writeText(mermaidText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    setCopyError(null);
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error("Tarayıcı panosu erişilebilir değil.");
+      }
+      await navigator.clipboard.writeText(mermaidText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopyError("Pano erişimi engellendi; aşağıdaki Mermaid kaynağını manuel kopyalayabilirsiniz.");
+    }
   };
 
   const handleDownloadMermaid = () => {
@@ -42,10 +50,8 @@ export function FlowchartCanvas({
   };
 
   const handleDownloadSvg = () => {
-    const svg = flowWrapperRef.current?.querySelector("svg");
-    if (!svg) return;
-    const serialized = new XMLSerializer().serializeToString(svg);
-    const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
+    const svg = graphToStandaloneSvg(nodes, edges, `${config.title} (v${config.schema_version})`);
+    const blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -56,6 +62,7 @@ export function FlowchartCanvas({
 
   return (
     <div className="space-y-3">
+      {copyError && <Alert variant="warning">{copyError}</Alert>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span className="inline-flex items-center gap-1.5">
@@ -85,7 +92,7 @@ export function FlowchartCanvas({
         </div>
       </div>
 
-      <div ref={flowWrapperRef} className={`${heightClass} w-full rounded-lg border border-slate-200 bg-slate-50`}>
+      <div className={`${heightClass} w-full rounded-lg border border-slate-200 bg-slate-50`}>
         <ReactFlow nodes={nodes} edges={edges} fitView proOptions={{ hideAttribution: true }}>
           <Background />
           <Controls />

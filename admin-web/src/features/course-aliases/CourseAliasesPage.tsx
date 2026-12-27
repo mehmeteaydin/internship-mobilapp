@@ -21,6 +21,7 @@ export function CourseAliasesPage() {
   const [courseCode, setCourseCode] = useState("");
   const [courseNameAlias, setCourseNameAlias] = useState("");
   const [editing, setEditing] = useState<CourseAliasRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CourseAliasRecord | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -60,6 +61,7 @@ export function CourseAliasesPage() {
     mutationFn: (item: CourseAliasRecord) => adminApi.deleteCourseAlias(item.id),
     onSuccess: async (_, item) => {
       setMsg(`${item.course_code} takma adı silindi.`);
+      setDeleteTarget(null);
       await qc.invalidateQueries({ queryKey: ["course-aliases"] });
     },
     onError: (e) => setErr(formatApiError(e)),
@@ -198,11 +200,7 @@ export function CourseAliasesPage() {
                     variant="ghost"
                     size="sm"
                     disabled={deleteMutation.isPending}
-                    onClick={() => {
-                      setErr(null);
-                      setMsg(null);
-                      deleteMutation.mutate(item);
-                    }}
+                    onClick={() => setDeleteTarget(item)}
                   >
                     <Trash2 className="h-4 w-4 text-red-600" />
                   </Button>
@@ -268,6 +266,35 @@ export function CourseAliasesPage() {
             </div>
           </div>
         )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={`Takma Adı Sil (${deleteTarget?.course_code ?? ""})`}
+      >
+        <div className="space-y-4">
+          <Alert variant="danger">
+            <strong>{deleteTarget?.course_code}</strong> ({deleteTarget?.course_name_alias}) kaydı kalıcı olarak silinecektir.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={deleteMutation.isPending}
+              onClick={() => {
+                if (!deleteTarget) return;
+                setErr(null);
+                setMsg(null);
+                deleteMutation.mutate(deleteTarget);
+              }}
+            >
+              {deleteMutation.isPending ? "Siliniyor..." : "Silmeyi Onayla"}
+            </Button>
+          </div>
+        </div>
       </Dialog>
     </Card>
   );

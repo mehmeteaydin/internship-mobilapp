@@ -137,4 +137,5 @@ backend/storage/
 node_modules/
 admin-web/dist/
 admin-web/.vite/
+*.tsbuildinfo
 .DS_Store

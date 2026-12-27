@@ -36,6 +36,7 @@ export function VersionHistoryPage({
   const [simResult, setSimResult] = useState<SimulateDiffResponse | null>(null);
   const [publishTarget, setPublishTarget] = useState<RuleSetRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RuleSetRecord | null>(null);
+  const [rollbackTarget, setRollbackTarget] = useState<RuleSetRecord | null>(null);
   const [draftSource, setDraftSource] = useState<RuleSetRecord | null>(null);
   const [draftTag, setDraftTag] = useState("");
   const [approvedBy, setApprovedBy] = useState("Bölüm Staj Komisyonu (Yazılı Onay)");
@@ -62,6 +63,7 @@ export function VersionHistoryPage({
     mutationFn: (rs: RuleSetRecord) => adminApi.rollbackRuleSet(rs.id),
     onSuccess: async (created) => {
       setStatusMsg(`Eski sürüm silinmeden yeni rollback sürümü (${created.version_tag}) yayınlandı.`);
+      setRollbackTarget(null);
       await onRefresh();
     },
     onError: (err) => setErrorMsg(formatApiError(err)),
@@ -205,7 +207,12 @@ export function VersionHistoryPage({
                           <Plus className="h-3.5 w-3.5" /> Taslak Türet
                         </Button>
                         {rs.status === "ARCHIVED" && (
-                          <Button variant="outline" size="sm" disabled={anyPending} onClick={() => handleRollback(rs)}>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={anyPending}
+                            onClick={() => setRollbackTarget(rs)}
+                          >
                             <RotateCcw className="h-3.5 w-3.5" /> Rollback
                           </Button>
                         )}
@@ -328,6 +335,32 @@ export function VersionHistoryPage({
               onClick={handleDeleteDraft}
             >
               {deleteDraftMutation.isPending ? "Siliniyor..." : "Silmeyi Onayla"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(rollbackTarget)}
+        onClose={() => setRollbackTarget(null)}
+        title={`Rollback Onayı (${rollbackTarget?.version_tag})`}
+      >
+        <div className="space-y-4">
+          <Alert variant="warning">
+            Eski sürüm silinmeden <strong>{rollbackTarget?.version_tag}</strong> yapılandırmasından yeni bir aktif sürüm yayınlanacaktır. Önceki HMAC tokenlar 409 RULE_VERSION_CHANGED alacaktır.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setRollbackTarget(null)}>
+              İptal
+            </Button>
+            <Button
+              disabled={rollbackMutation.isPending}
+              onClick={() => {
+                if (!rollbackTarget) return;
+                handleRollback(rollbackTarget);
+              }}
+            >
+              {rollbackMutation.isPending ? "Uygulanıyor..." : "Rollback Onayla"}
             </Button>
           </div>
         </div>
