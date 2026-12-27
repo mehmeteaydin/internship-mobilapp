@@ -33,8 +33,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    await adminApi.logout();
-    setAdmin(null);
+    try {
+      await adminApi.logout();
+    } finally {
+      setAdmin(null);
+    }
   };
 
   return (

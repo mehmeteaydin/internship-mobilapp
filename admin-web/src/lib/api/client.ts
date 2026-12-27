@@ -17,7 +17,8 @@ import type {
 } from "./types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8000";
-const USE_MOCK = ((import.meta.env.VITE_USE_MOCK_API as string | undefined) ?? "true") !== "false";
+const RAW_USE_MOCK = (import.meta.env.VITE_USE_MOCK_API as string | undefined)?.trim().toLowerCase();
+const USE_MOCK = RAW_USE_MOCK ? RAW_USE_MOCK === "true" : Boolean(import.meta.env.DEV);
 
 let accessToken: string | null = null;
 let mockAuthenticated = false;
