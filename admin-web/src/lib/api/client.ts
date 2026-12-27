@@ -308,10 +308,33 @@ export const adminApi = {
     return request<RuleSetRecord>(`/api/v1/admin/rules/${id}/rollback`, { method: "POST" });
   },
 
+  async deleteRuleDraft(id: string): Promise<void> {
+    if (USE_MOCK) {
+      const target = mockStore.ruleSets.find((r) => r.id === id);
+      if (!target) {
+        throw new ApiClientError(404, { code: "RULE_NOT_FOUND", message: "Kural seti bulunamadı." });
+      }
+      if (target.status !== "DRAFT") {
+        throw new ApiClientError(409, {
+          code: "RULE_NOT_DRAFT",
+          message: "Yalnızca DRAFT durumundaki taslak sürümler silinebilir.",
+        });
+      }
+      mockStore.ruleSets = mockStore.ruleSets.filter((r) => r.id !== id);
+      return;
+    }
+    await request<void>(`/api/v1/admin/rules/${id}`, { method: "DELETE" });
+  },
+
   // Course aliases
-  async listCourseAliases(): Promise<CourseAliasRecord[]> {
-    if (USE_MOCK) return [...mockStore.courseAliases];
-    return request<CourseAliasRecord[]>("/api/v1/admin/course-aliases");
+  async listCourseAliases(includeInactive = true): Promise<CourseAliasRecord[]> {
+    if (USE_MOCK) {
+      return includeInactive
+        ? [...mockStore.courseAliases]
+        : mockStore.courseAliases.filter((a) => a.is_active);
+    }
+    const qs = includeInactive ? "?include_inactive=true" : "";
+    return request<CourseAliasRecord[]>(`/api/v1/admin/course-aliases${qs}`);
   },
 
   async createCourseAlias(
@@ -329,6 +352,27 @@ export const adminApi = {
     }
     return request<CourseAliasRecord>("/api/v1/admin/course-aliases", {
       method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateCourseAlias(
+    id: string,
+    payload: Partial<Omit<CourseAliasRecord, "id" | "updated_by" | "updated_at">>
+  ): Promise<CourseAliasRecord> {
+    if (USE_MOCK) {
+      const target = mockStore.courseAliases.find((a) => a.id === id);
+      if (!target) {
+        throw new ApiClientError(404, { code: "ALIAS_NOT_FOUND", message: "Ders takma adı bulunamadı." });
+      }
+      Object.assign(target, payload, {
+        updated_by: mockStore.admin.email,
+        updated_at: new Date().toISOString(),
+      });
+      return { ...target };
+    }
+    return request<CourseAliasRecord>(`/api/v1/admin/course-aliases/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     });
   },
@@ -358,6 +402,32 @@ export const adminApi = {
     });
   },
 
+  async updateAcademicPeriod(
+    id: string,
+    payload: Partial<Omit<AcademicPeriodRecord, "id">>
+  ): Promise<AcademicPeriodRecord> {
+    if (USE_MOCK) {
+      const target = mockStore.academicPeriods.find((p) => p.id === id);
+      if (!target) {
+        throw new ApiClientError(404, { code: "PERIOD_NOT_FOUND", message: "Akademik dönem bulunamadı." });
+      }
+      Object.assign(target, payload);
+      return { ...target };
+    }
+    return request<AcademicPeriodRecord>(`/api/v1/admin/academic-periods/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteAcademicPeriod(id: string): Promise<void> {
+    if (USE_MOCK) {
+      mockStore.academicPeriods = mockStore.academicPeriods.filter((p) => p.id !== id);
+      return;
+    }
+    await request<void>(`/api/v1/admin/academic-periods/${id}`, { method: "DELETE" });
+  },
+
   async listCalendarDays(): Promise<CalendarDayRecord[]> {
     if (USE_MOCK) return [...mockStore.calendarDays];
     return request<CalendarDayRecord[]>("/api/v1/admin/calendar-days");
@@ -371,6 +441,24 @@ export const adminApi = {
     }
     return request<CalendarDayRecord>("/api/v1/admin/calendar-days", {
       method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateCalendarDay(
+    id: string,
+    payload: Partial<Omit<CalendarDayRecord, "id">>
+  ): Promise<CalendarDayRecord> {
+    if (USE_MOCK) {
+      const target = mockStore.calendarDays.find((c) => c.id === id);
+      if (!target) {
+        throw new ApiClientError(404, { code: "CALENDAR_DAY_NOT_FOUND", message: "Takvim günü bulunamadı." });
+      }
+      Object.assign(target, payload);
+      return { ...target };
+    }
+    return request<CalendarDayRecord>(`/api/v1/admin/calendar-days/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     });
   },
@@ -527,6 +615,17 @@ export const adminApi = {
   async listRagSources(): Promise<RagSourceRecord[]> {
     if (USE_MOCK) return [...mockStore.ragSources];
     return request<RagSourceRecord[]>("/api/v1/admin/rag/sources");
+  },
+
+  async getRagSourceDetail(id: string): Promise<RagSourceRecord> {
+    if (USE_MOCK) {
+      const found = mockStore.ragSources.find((s) => s.id === id);
+      if (!found) {
+        throw new ApiClientError(404, { code: "RAG_SOURCE_NOT_FOUND", message: "RAG kaynağı bulunamadı." });
+      }
+      return { ...found };
+    }
+    return request<RagSourceRecord>(`/api/v1/admin/rag/sources/${id}`);
   },
 
   async createRagSource(payload: {

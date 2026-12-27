@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   BookOpen,
   Calendar,
@@ -22,7 +28,10 @@ import { RagKnowledgePage } from "@/features/rag-knowledge/RagKnowledgePage";
 import { RuleMatrixPage } from "@/features/rule-matrix/RuleMatrixPage";
 import type { RuleConfigV31 } from "@/features/rule-matrix/schema";
 import { TemplatesPage } from "@/features/templates/TemplatesPage";
-import { VersionHistoryPage } from "@/features/version-history/VersionHistoryPage";
+import {
+  computeNextDraftVersionTag,
+  VersionHistoryPage,
+} from "@/features/version-history/VersionHistoryPage";
 import { adminApi } from "@/lib/api/client";
 
 type TabId =
@@ -46,8 +55,8 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Sliders }> = [
 
 function AdminShell() {
   const { admin, loading, logout } = useAuth();
+  const qc = useQueryClient();
   const [activeTab, setActiveTab] = useState<TabId>("matrix");
-  const [savingDraft, setSavingDraft] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -55,6 +64,35 @@ function AdminShell() {
     queryKey: ["rule-sets"],
     queryFn: () => adminApi.listRuleSets(),
     enabled: Boolean(admin),
+  });
+
+  const saveDraftMutation = useMutation({
+    mutationFn: ({ id, config, lockVersion }: { id: string; config: RuleConfigV31; lockVersion: number }) =>
+      adminApi.updateRuleDraft(id, { config_json: config, lock_version: lockVersion }),
+    onSuccess: async (updated) => {
+      setSaveMessage(`Taslak kaydedildi (${updated.version_tag}, lock_version: ${updated.lock_version}).`);
+      await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+    },
+    onError: (err) => setGlobalError(formatApiError(err)),
+  });
+
+  const createDraftMutation = useMutation({
+    mutationFn: ({ sourceId, versionTag }: { sourceId: string; versionTag: string }) =>
+      adminApi.createDraftFrom(sourceId, versionTag),
+    onSuccess: async (created) => {
+      setSaveMessage(`Yeni taslak oluşturuldu (${created.version_tag}).`);
+      await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+    },
+    onError: (err) => setGlobalError(formatApiError(err)),
+  });
+
+  const deleteDraftMutation = useMutation({
+    mutationFn: (id: string) => adminApi.deleteRuleDraft(id),
+    onSuccess: async () => {
+      setSaveMessage("Taslak sürüm silindi.");
+      await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+    },
+    onError: (err) => setGlobalError(formatApiError(err)),
   });
 
   if (loading) {
@@ -73,23 +111,21 @@ function AdminShell() {
   const activeDraft = ruleSets.find((r) => r.status === "DRAFT") ?? null;
   const activePublished = ruleSets.find((r) => r.status === "PUBLISHED") ?? ruleSets[0] ?? null;
   const previewConfig = (activeDraft ?? activePublished)?.config_json;
+  const ruleMutationPending =
+    saveDraftMutation.isPending || createDraftMutation.isPending || deleteDraftMutation.isPending;
 
   const handleSaveDraft = async (config: RuleConfigV31) => {
     if (!activeDraft) return;
-    setSavingDraft(true);
     setGlobalError(null);
     setSaveMessage(null);
     try {
-      const updated = await adminApi.updateRuleDraft(activeDraft.id, {
-        config_json: config,
-        lock_version: activeDraft.lock_version,
+      await saveDraftMutation.mutateAsync({
+        id: activeDraft.id,
+        config,
+        lockVersion: activeDraft.lock_version,
       });
-      setSaveMessage(`Taslak kaydedildi (${updated.version_tag}, lock_version: ${updated.lock_version}).`);
-      await ruleSetsQuery.refetch();
-    } catch (err) {
-      setGlobalError(formatApiError(err));
-    } finally {
-      setSavingDraft(false);
+    } catch {
+      // handled in onError
     }
   };
 
@@ -98,14 +134,22 @@ function AdminShell() {
     setGlobalError(null);
     setSaveMessage(null);
     try {
-      const created = await adminApi.createDraftFrom(
-        activePublished.id,
-        `v3.${ruleSets.length + 1}.0-draft`
-      );
-      setSaveMessage(`Yeni taslak oluşturuldu (${created.version_tag}).`);
-      await ruleSetsQuery.refetch();
-    } catch (err) {
-      setGlobalError(formatApiError(err));
+      await createDraftMutation.mutateAsync({
+        sourceId: activePublished.id,
+        versionTag: computeNextDraftVersionTag(ruleSets),
+      });
+    } catch {
+      // handled in onError
+    }
+  };
+
+  const handleDeleteDraft = async (id: string) => {
+    setGlobalError(null);
+    setSaveMessage(null);
+    try {
+      await deleteDraftMutation.mutateAsync(id);
+    } catch {
+      // handled in onError
     }
   };
 
@@ -151,25 +195,43 @@ function AdminShell() {
       <main className="mx-auto max-w-7xl p-4 sm:p-6">
         {globalError && <Alert variant="danger" className="mb-4">{globalError}</Alert>}
 
-        {activeTab === "matrix" && (
-          <RuleMatrixPage
-            activeDraft={activeDraft}
-            onSaveDraft={handleSaveDraft}
-            onCreateDraft={handleCreateDraft}
-            saving={savingDraft}
-            saveMessage={saveMessage}
-          />
-        )}
-        {activeTab === "flowchart" && previewConfig && (
-          <FlowchartViewerPage config={previewConfig} />
-        )}
-        {activeTab === "versions" && (
-          <VersionHistoryPage
-            ruleSets={ruleSets}
-            onRefresh={async () => {
-              await ruleSetsQuery.refetch();
-            }}
-          />
+        {(activeTab === "matrix" || activeTab === "flowchart" || activeTab === "versions") &&
+        ruleSetsQuery.isLoading ? (
+          <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+            Kural sürümleri yükleniyor...
+          </div>
+        ) : (activeTab === "matrix" || activeTab === "flowchart" || activeTab === "versions") &&
+          ruleSetsQuery.isError ? (
+          <Alert variant="danger" className="mb-4 flex items-center justify-between gap-4">
+            <span>Kural sürümleri alınamadı: {formatApiError(ruleSetsQuery.error)}</span>
+            <Button variant="outline" size="sm" onClick={() => void ruleSetsQuery.refetch()}>
+              Tekrar Dene
+            </Button>
+          </Alert>
+        ) : (
+          <>
+            {activeTab === "matrix" && (
+              <RuleMatrixPage
+                activeDraft={activeDraft}
+                onSaveDraft={handleSaveDraft}
+                onCreateDraft={handleCreateDraft}
+                onDeleteDraft={handleDeleteDraft}
+                saving={ruleMutationPending}
+                saveMessage={saveMessage}
+              />
+            )}
+            {activeTab === "flowchart" && previewConfig && (
+              <FlowchartViewerPage config={previewConfig} />
+            )}
+            {activeTab === "versions" && (
+              <VersionHistoryPage
+                ruleSets={ruleSets}
+                onRefresh={async () => {
+                  await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+                }}
+              />
+            )}
+          </>
         )}
         {activeTab === "calendar" && <AcademicCalendarPage />}
         {activeTab === "aliases" && <CourseAliasesPage />}

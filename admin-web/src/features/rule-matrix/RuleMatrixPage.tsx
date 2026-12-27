@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Plus, Save, Trash2, AlertTriangle } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Pencil, Plus, Save, Trash2, AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,12 +19,14 @@ export function RuleMatrixPage({
   activeDraft,
   onSaveDraft,
   onCreateDraft,
+  onDeleteDraft,
   saving,
   saveMessage,
 }: {
   activeDraft: RuleSetRecord | null;
   onSaveDraft: (config: RuleConfigV31) => Promise<void>;
   onCreateDraft: () => Promise<void>;
+  onDeleteDraft: (id: string) => Promise<void>;
   saving: boolean;
   saveMessage: string | null;
 }) {
@@ -33,7 +35,9 @@ export function RuleMatrixPage({
   );
   const [maxYears, setMaxYears] = useState(5);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [overrideModalOpen, setOverrideModalOpen] = useState(false);
+  const [editingOverrideIndex, setEditingOverrideIndex] = useState<number | null>(null);
   const [newOverride, setNewOverride] = useState<PeriodOverride>({
     override_id: `committee-decision-${new Date().getFullYear()}-002`,
     profile_scope: "ISG1",
@@ -47,6 +51,11 @@ export function RuleMatrixPage({
     source_reference: "Komisyon Kararı No: 2026/02",
   });
   const [overrideError, setOverrideError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLocalConfig(activeDraft ? activeDraft.config_json : null);
+    setValidationErrors([]);
+  }, [activeDraft?.id, activeDraft?.lock_version]);
 
   // Keep localConfig synced when draft changes
   const config = localConfig ?? activeDraft?.config_json;
@@ -86,15 +95,48 @@ export function RuleMatrixPage({
     await onSaveDraft(parsed.data);
   };
 
-  const handleAddOverride = () => {
-    const single = PeriodOverrideSchema.safeParse(newOverride);
+  const openCreateOverrideModal = () => {
+    setEditingOverrideIndex(null);
+    setOverrideError(null);
+    const nextNo = String(config.period_overrides.length + 1).padStart(3, "0");
+    setNewOverride({
+      override_id: `committee-decision-${new Date().getFullYear()}-${nextNo}`,
+      profile_scope: "ISG1",
+      academic_year_index: 2,
+      period_type: "SUM",
+      status: "REVIEW_REQUIRED",
+      max_count_info: 2,
+      reason: "Komisyon özel değerlendirmesi",
+      effective_from: new Date().toISOString().slice(0, 10),
+      effective_until: null,
+      source_reference: `Komisyon Kararı No: ${new Date().getFullYear()}/${nextNo}`,
+    });
+    setOverrideModalOpen(true);
+  };
+
+  const openEditOverrideModal = (ov: PeriodOverride, idx: number) => {
+    setEditingOverrideIndex(idx);
+    setOverrideError(null);
+    setNewOverride({ ...ov });
+    setOverrideModalOpen(true);
+  };
+
+  const handleSaveOverride = () => {
+    const single = PeriodOverrideSchema.safeParse({
+      ...newOverride,
+      effective_until: newOverride.effective_until ? newOverride.effective_until : null,
+    });
     if (!single.success) {
       setOverrideError(single.error.issues.map((i) => i.message).join(" | "));
       return;
     }
+    const nextOverrides =
+      editingOverrideIndex === null
+        ? [...config.period_overrides, single.data]
+        : config.period_overrides.map((item, i) => (i === editingOverrideIndex ? single.data : item));
     const candidate: RuleConfigV31 = {
       ...config,
-      period_overrides: [...config.period_overrides, single.data],
+      period_overrides: nextOverrides,
     };
     const fullCheck = RuleConfigV31Schema.safeParse(candidate);
     if (!fullCheck.success) {
@@ -103,6 +145,7 @@ export function RuleMatrixPage({
     }
     setOverrideError(null);
     updateConfig(candidate);
+    setEditingOverrideIndex(null);
     setOverrideModalOpen(false);
   };
 
@@ -136,6 +179,14 @@ export function RuleMatrixPage({
             <Save className="h-4 w-4" />
             {saving ? "Kaydediliyor..." : "Taslağı Kaydet (PATCH)"}
           </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDeleteDialogOpen(true)}
+            disabled={saving}
+          >
+            <Trash2 className="h-4 w-4 text-red-600" /> Taslağı Sil
+          </Button>
         </div>
       </div>
 
@@ -164,15 +215,20 @@ export function RuleMatrixPage({
               <Select
                 className="w-24"
                 value={config.global_toggles.isg1_validity_academic_years}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const yearsValue = Number(e.target.value);
                   updateConfig({
                     ...config,
                     global_toggles: {
                       ...config.global_toggles,
-                      isg1_validity_academic_years: Number(e.target.value),
+                      isg1_validity_academic_years: yearsValue,
                     },
-                  })
-                }
+                    isg1_policy: {
+                      ...config.isg1_policy,
+                      validity_years: yearsValue,
+                    },
+                  });
+                }}
               >
                 <option value={1}>1 Yıl</option>
                 <option value={2}>2 Yıl</option>
@@ -292,7 +348,7 @@ export function RuleMatrixPage({
               Profil özelindeki override (`ISG1`/`ISG2`), genel `ALL` override’ından üstündür. Çakışan aralıklar reddedilir.
             </CardDescription>
           </div>
-          <Button size="sm" onClick={() => setOverrideModalOpen(true)}>
+          <Button size="sm" onClick={openCreateOverrideModal}>
             <Plus className="h-4 w-4" /> Override Ekle
           </Button>
         </CardHeader>
@@ -343,7 +399,15 @@ export function RuleMatrixPage({
                       {ov.effective_from} → {ov.effective_until ?? "Süresiz"}
                     </td>
                     <td className="py-2 pr-3 text-xs text-slate-600">{ov.source_reference}</td>
-                    <td className="py-2 text-right">
+                    <td className="flex justify-end gap-1 py-2">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openEditOverrideModal(ov, idx)}
+                        title="Düzenle"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-slate-600" />
+                      </Button>
                       <Button
                         variant="ghost"
                         size="sm"
@@ -431,8 +495,15 @@ export function RuleMatrixPage({
 
       <Dialog
         open={overrideModalOpen}
-        onClose={() => setOverrideModalOpen(false)}
-        title="Yeni Dönem İstisnası (`period_override`)"
+        onClose={() => {
+          setEditingOverrideIndex(null);
+          setOverrideModalOpen(false);
+        }}
+        title={
+          editingOverrideIndex === null
+            ? "Yeni Dönem İstisnası (`period_override`)"
+            : `Dönem İstisnası Düzenle (${newOverride.override_id})`
+        }
       >
         <div className="space-y-3">
           {overrideError && <Alert variant="danger">{overrideError}</Alert>}
@@ -504,11 +575,36 @@ export function RuleMatrixPage({
               </Select>
             </div>
             <div>
+              <Label>Max Staj Sayısı (`max_count_info`)</Label>
+              <Input
+                type="number"
+                min={0}
+                max={4}
+                value={newOverride.max_count_info}
+                onChange={(e) =>
+                  setNewOverride({ ...newOverride, max_count_info: Number(e.target.value) })
+                }
+              />
+            </div>
+            <div>
               <Label>Başlangıç Tarihi</Label>
               <Input
                 type="date"
                 value={newOverride.effective_from}
                 onChange={(e) => setNewOverride({ ...newOverride, effective_from: e.target.value })}
+              />
+            </div>
+            <div>
+              <Label>Bitiş Tarihi (opsiyonel)</Label>
+              <Input
+                type="date"
+                value={newOverride.effective_until ?? ""}
+                onChange={(e) =>
+                  setNewOverride({
+                    ...newOverride,
+                    effective_until: e.target.value ? e.target.value : null,
+                  })
+                }
               />
             </div>
           </div>
@@ -527,10 +623,45 @@ export function RuleMatrixPage({
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" onClick={() => setOverrideModalOpen(false)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setEditingOverrideIndex(null);
+                setOverrideModalOpen(false);
+              }}
+            >
               İptal
             </Button>
-            <Button onClick={handleAddOverride}>Doğrula ve Ekle</Button>
+            <Button onClick={handleSaveOverride}>
+              {editingOverrideIndex === null ? "Doğrula ve Ekle" : "Doğrula ve Güncelle"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={deleteDialogOpen}
+        onClose={() => setDeleteDialogOpen(false)}
+        title={`Taslağı Sil (${activeDraft.version_tag})`}
+      >
+        <div className="space-y-4">
+          <Alert variant="danger">
+            Bu DRAFT sürümü kalıcı olarak silinecektir. Yayınlanmış ve arşivlenmiş sürümler etkilenmez.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={saving}
+              onClick={async () => {
+                await onDeleteDraft(activeDraft.id);
+                setDeleteDialogOpen(false);
+              }}
+            >
+              Silmeyi Onayla
+            </Button>
           </div>
         </div>
       </Dialog>
