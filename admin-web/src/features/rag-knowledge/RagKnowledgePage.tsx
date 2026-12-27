@@ -18,7 +18,10 @@ export function RagKnowledgePage() {
   const jobsQuery = useQuery({
     queryKey: ["rag-jobs"],
     queryFn: () => adminApi.listRagJobs(),
-    refetchInterval: 2500,
+    refetchInterval: (query) => {
+      const jobs = query.state.data ?? [];
+      return jobs.some((j) => j.status === "QUEUED" || j.status === "RUNNING") ? 2500 : false;
+    },
   });
 
   const [sourceTitle, setSourceTitle] = useState("");
