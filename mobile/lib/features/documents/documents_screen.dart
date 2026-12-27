@@ -23,6 +23,7 @@ class DocumentsScreen extends StatefulWidget {
 }
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   int _sectionIndex = 0; // 0: Form Üret, 1: Resmî Katalog
   String _selectedTemplateKey = 'erciyes_mandatory_internship_form';
   int _outputFormatIndex = 0; // 0: pdf, 1: docx
@@ -62,28 +63,23 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   @override
   void initState() {
     super.initState();
-    _studentNameCtrl = TextEditingController(text: 'Ahmet Yılmaz');
-    _studentNoCtrl = TextEditingController(text: '1030520145');
+    _studentNameCtrl = TextEditingController();
+    _studentNoCtrl = TextEditingController();
     _academicYearCtrl = TextEditingController(text: '2026-2027');
-    _phoneCtrl = TextEditingController(text: '0555 000 00 00');
-    _emailCtrl = TextEditingController(text: 'ogrenci@erciyes.edu.tr');
-    _studentAddressCtrl = TextEditingController(text: 'Talas / Kayseri');
+    _phoneCtrl = TextEditingController();
+    _emailCtrl = TextEditingController();
+    _studentAddressCtrl = TextEditingController();
 
-    _companyNameCtrl = TextEditingController(text: 'Erciyes Teknopark A.Ş.');
-    _companyActivityAreaCtrl =
-        TextEditingController(text: 'Yazılım Geliştirme');
-    _companyPhoneCtrl = TextEditingController(text: '0352 437 52 00');
-    _companyEmailCtrl = TextEditingController(text: 'staj@teknopark.com.tr');
-    _companyAddressCtrl = TextEditingController(
-      text: 'Erciyes Teknopark Yerleşkesi, Melikgazi / Kayseri',
-    );
+    _companyNameCtrl = TextEditingController();
+    _companyActivityAreaCtrl = TextEditingController();
+    _companyPhoneCtrl = TextEditingController();
+    _companyEmailCtrl = TextEditingController();
+    _companyAddressCtrl = TextEditingController();
 
-    _supervisorNameCtrl = TextEditingController(text: 'Dr. Mehmet Demir');
-    _supervisorTitleCtrl =
-        TextEditingController(text: 'Kıdemli Yazılım Mühendisi');
-    _supervisorPhoneCtrl = TextEditingController(text: '0532 000 00 00');
-    _supervisorEmailCtrl =
-        TextEditingController(text: 'mehmet.demir@teknopark.com.tr');
+    _supervisorNameCtrl = TextEditingController();
+    _supervisorTitleCtrl = TextEditingController();
+    _supervisorPhoneCtrl = TextEditingController();
+    _supervisorEmailCtrl = TextEditingController();
 
     _prevInternship1CompanyCtrl = TextEditingController();
     _prevInternship1DaysCtrl = TextEditingController();
@@ -182,21 +178,42 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   }
 
   void _showDownloadSnackBar(TemplateDownloadOutcome outcome) {
+    SnackBarAction? action;
+    if (outcome.requiresReEvaluation) {
+      action = SnackBarAction(
+        label: 'Transkripte Git',
+        textColor: const Color(0xFFFFE082),
+        onPressed: () {
+          widget.controller.setTabIndex(0);
+        },
+      );
+    } else if (!outcome.succeeded) {
+      action = SnackBarAction(
+        label: 'Resmî Katalog',
+        textColor: const Color(0xFF9AC0F5),
+        onPressed: () {
+          if (mounted) {
+            setState(() => _sectionIndex = 1);
+          }
+        },
+      );
+    } else if (outcome.savedFilePath != null) {
+      action = SnackBarAction(
+        label: 'Paylaş / Aç',
+        textColor: const Color(0xFF7CE2A6),
+        onPressed: () {
+          widget.controller.shareDownloadedOutcome(outcome);
+        },
+      );
+    }
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: outcome.succeeded
             ? ErciyesColors.navyDeep
-            : ErciyesColors.crestBlue,
+            : ErciyesColors.notEligibleFg,
         content: Text(outcome.message),
-        action: outcome.savedFilePath != null
-            ? SnackBarAction(
-                label: 'Paylaş / Aç',
-                textColor: const Color(0xFF7CE2A6),
-                onPressed: () {
-                  widget.controller.shareDownloadedOutcome(outcome);
-                },
-              )
-            : null,
+        action: action,
       ),
     );
   }
@@ -217,8 +234,21 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     String startDateText,
     String endDateText,
   ) async {
+    final formState = _formKey.currentState;
+    if (formState != null && !formState.validate()) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: ErciyesColors.reviewFg,
+          content: Text(
+            'Lütfen formdaki zorunlu alanları eksiksiz ve geçerli biçimde doldurun.',
+          ),
+        ),
+      );
+      return;
+    }
+
     setState(() => _isGenerating = true);
-    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await Future<void>.delayed(const Duration(milliseconds: 120));
     if (!mounted) return;
     setState(() => _isGenerating = false);
 
@@ -231,20 +261,17 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       context,
       template: selectedTemplate,
       outputExtension: ext,
-      studentName: _studentNameCtrl.text.trim().isEmpty
-          ? 'Öğrenci'
-          : _studentNameCtrl.text.trim(),
-      studentNo: _studentNoCtrl.text.trim().isEmpty
-          ? '0000000000'
-          : _studentNoCtrl.text.trim(),
+      studentName: _studentNameCtrl.text.trim(),
+      studentNo: _studentNoCtrl.text.trim(),
       companyName: _companyNameCtrl.text.trim().isEmpty
-          ? 'Kurum'
+          ? '—'
           : _companyNameCtrl.text.trim(),
       dateRangeText: '$startDateText – $endDateText',
       onDownload: () => widget.controller.generateAndDownloadDocument(
         template: selectedTemplate,
         outputExtension: ext,
         payload: payload,
+        authorizationToken: widget.controller.documentAuthorizationToken,
       ),
     );
     if (!mounted || outcome == null) return;
@@ -309,7 +336,10 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               }),
             ),
             const SizedBox(height: 14),
-            DocumentFormSections(
+            Form(
+              key: _formKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              child: DocumentFormSections(
               selectedTemplate: selectedTemplate,
               outputFormatIndex: _outputFormatIndex,
               onChangeOutputFormat: (i) =>
@@ -359,6 +389,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               isGenerating: _isGenerating,
               onGenerate: () =>
                   _handleGenerate(selectedTemplate, startText, endText),
+            ),
             ),
           ] else ...[
             OfficialTemplateCatalog(

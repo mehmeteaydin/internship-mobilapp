@@ -43,6 +43,11 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/.gradle/
+/android/local.properties
+*.jks
+*.keystore
+key.properties
 
 # Widget Preview related
 .widget_preview/

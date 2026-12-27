@@ -406,4 +406,314 @@ void main() {
       expect(File(second.filePath!).readAsBytesSync(), [5, 6, 7]);
     });
   });
+
+  group('Transcript analyze, eligibility evaluate & strict doc auth errors', () {
+    test('PublicApiService.analyzeTranscript parses response and 413/415 errors',
+        () async {
+      final okClient = MockClient((http.Request request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/transcript/analyze');
+        final body = jsonEncode({
+          'source_format': 'E_DEVLET',
+          'parser_snapshot': {
+            'current_class_year': 3,
+            'class_year_confidence': 'HIGH',
+            'isg1': {
+              'detected': true,
+              'course_code': 'YZ 108',
+              'course_name': 'İş Sağlığı ve Güvenliği I',
+              'grade': 'AA',
+              'passed_academic_year_index': 1,
+              'passed_term': 'SPRING',
+              'term_label': '2024-2025 Bahar',
+              'confidence': 'HIGH',
+              'retake_detected': false,
+              'retake_note': null,
+            },
+            'isg2': {
+              'detected': true,
+              'course_code': 'YZ 310',
+              'course_name': 'İş Sağlığı ve Güvenliği II',
+              'grade': 'BA',
+              'passed_academic_year_index': 3,
+              'passed_term': 'FALL',
+              'term_label': '2026-2027 Güz',
+              'confidence': 'HIGH',
+              'retake_detected': false,
+              'retake_note': null,
+            },
+            'only_internship_remaining': false,
+          },
+          'analysis_hash': 'sha256:test',
+          'transcript_analysis_token': 'ta-token-xyz',
+          'token_expires_in_seconds': 900,
+          'requires_student_confirmation': true,
+          'low_confidence_fields': ['isg2.term_label'],
+          'warnings': ['Test uyarısı'],
+        });
+        return http.Response.bytes(
+          utf8.encode(body),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final okApi = PublicApiService(client: okClient);
+      addTearDown(okApi.dispose);
+
+      final analyzed = await okApi.analyzeTranscript(
+        bytes: Uint8List.fromList(utf8.encode('%PDF-1.4\nmock')),
+        filename: 'transkript.pdf',
+      );
+      expect(analyzed.sourceFormat, TranscriptSourceFormat.eDevlet);
+      expect(analyzed.transcriptAnalysisToken, 'ta-token-xyz');
+      expect(analyzed.lowConfidenceFields, ['isg2.term_label']);
+      expect(analyzed.parserSnapshot.isg1.passedTerm, CourseTerm.spring);
+
+      final errClient = MockClient((http.Request request) async {
+        final body = jsonEncode({
+          'code': 'SCANNED_PDF_NOT_SUPPORTED',
+          'message': 'Metin katmanı bulunamadı.',
+          'details': {'page_count': 2},
+          'request_id': 'req-415-abc',
+        });
+        return http.Response.bytes(
+          utf8.encode(body),
+          415,
+          headers: const {
+            'content-type': 'application/json; charset=utf-8',
+            'x-request-id': 'req-415-abc',
+          },
+        );
+      });
+      final errApi = PublicApiService(client: errClient);
+      addTearDown(errApi.dispose);
+
+      await expectLater(
+        () => errApi.analyzeTranscript(
+          bytes: Uint8List.fromList(utf8.encode('%PDF-1.4\nscan')),
+          filename: 'scan.pdf',
+        ),
+        throwsA(
+          isA<PublicApiException>()
+              .having((e) => e.statusCode, 'statusCode', 415)
+              .having((e) => e.code, 'code', 'SCANNED_PDF_NOT_SUPPORTED')
+              .having((e) => e.requestId, 'requestId', 'req-415-abc')
+              .having((e) => e.details?['page_count'], 'page_count', 2),
+        ),
+      );
+    });
+
+    test(
+        'PublicApiService.evaluateEligibility handles ELIGIBLE, CONDITIONAL_ELIGIBLE and student_declared',
+        () async {
+      var mode = 'eligible';
+      final mockClient = MockClient((http.Request request) async {
+        expect(request.method, 'POST');
+        expect(request.url.path, '/api/v1/eligibility/evaluate');
+        final map = <String, dynamic>{
+          'rule_set_id': 'rs-v31',
+          'rule_version': 'v3.1.0',
+          'overall_status': mode == 'conditional'
+              ? 'CONDITIONAL_ELIGIBLE'
+              : 'ELIGIBLE',
+          'active_profile':
+              mode == 'conditional' ? 'CONDITIONAL_ISG2' : 'ISG2',
+          'student_confirmed': true,
+          'student_declared': mode == 'declared',
+          'modified_fields': mode == 'declared' ? ['isg1.grade'] : <String>[],
+          'declaration_badge':
+              mode == 'declared' ? 'Öğrenci Beyanına Dayalı' : null,
+          'document_authorized': mode == 'eligible',
+          'document_authorization_token':
+              mode == 'eligible' ? 'doc-hmac-token' : null,
+          'document_token_expires_in_seconds':
+              mode == 'eligible' ? 600 : null,
+          'eligible_period_ids': ['Y3_SUM'],
+          'periods': [
+            {
+              'period_id': 'Y3_SUM',
+              'academic_year_index': 3,
+              'period_type': 'SUM',
+              'status': mode == 'conditional'
+                  ? 'CONDITIONAL_ELIGIBLE'
+                  : 'ELIGIBLE',
+              'max_count_info': 2,
+              'reason': 'Test gerekçesi',
+              'overridden_by': null,
+            },
+          ],
+          'assumptions': mode == 'conditional'
+              ? ['Devam eden ders geçilmiş varsayıldı.']
+              : <String>[],
+          'warnings': <String>[],
+          'informational_limits_note': 'Yaz döneminde en fazla 2 staj.',
+          'commission_guidance':
+              mode == 'eligible' ? null : 'Komisyona danışın.',
+        };
+        return http.Response.bytes(
+          utf8.encode(jsonEncode(map)),
+          200,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final api = PublicApiService(client: mockClient);
+      addTearDown(api.dispose);
+
+      const snapshot = TranscriptSnapshotModel(
+        currentClassYear: 3,
+        classYearConfidence: ConfidenceLevel.high,
+        isg1: CourseSnapshotModel(
+          detected: true,
+          courseCode: 'YZ 108',
+          grade: 'AA',
+          confidence: ConfidenceLevel.high,
+        ),
+        isg2: CourseSnapshotModel(
+          detected: true,
+          courseCode: 'YZ 310',
+          grade: 'BA',
+          confidence: ConfidenceLevel.high,
+        ),
+      );
+
+      final eligible = await api.evaluateEligibility(
+        parserSnapshotJson: snapshot.toJson(),
+        confirmedSnapshot: snapshot,
+        transcriptAnalysisToken: 'ta-token-123456',
+        studentConfirmed: true,
+      );
+      expect(eligible.overallStatus, EligibilityStatus.eligible);
+      expect(eligible.documentAuthorized, isTrue);
+      expect(eligible.documentAuthorizationToken, 'doc-hmac-token');
+
+      mode = 'conditional';
+      final conditional = await api.evaluateEligibility(
+        parserSnapshotJson: snapshot.toJson(),
+        confirmedSnapshot: snapshot,
+        transcriptAnalysisToken: 'ta-token-123456',
+        studentConfirmed: true,
+        assumeInProgressPassed: true,
+      );
+      expect(conditional.overallStatus, EligibilityStatus.conditionalEligible);
+      expect(conditional.documentAuthorized, isFalse);
+      expect(conditional.documentAuthorizationToken, isNull);
+      expect(conditional.assumptions, isNotEmpty);
+
+      mode = 'declared';
+      final declared = await api.evaluateEligibility(
+        parserSnapshotJson: snapshot.toJson(),
+        confirmedSnapshot: snapshot,
+        transcriptAnalysisToken: 'ta-token-123456',
+        studentConfirmed: true,
+      );
+      expect(declared.studentDeclared, isTrue);
+      expect(declared.documentAuthorized, isFalse);
+      expect(declared.documentAuthorizationToken, isNull);
+    });
+
+    test(
+        'generateAndDownloadDocument never falls back to blank template on 401/403/409/422',
+        () async {
+      final requestedPaths = <String>[];
+      var statusToReturn = 401;
+      var codeToReturn = 'DOCUMENT_AUTHORIZATION_INVALID';
+      Map<String, dynamic>? detailsToReturn;
+
+      final mockClient = MockClient((http.Request request) async {
+        requestedPaths.add(request.url.path);
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode({
+              'code': codeToReturn,
+              'message': 'Sunucu hatası',
+              if (detailsToReturn != null) 'details': detailsToReturn,
+              'request_id': 'req-test',
+            }),
+          ),
+          statusToReturn,
+          headers: const {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+      final api = PublicApiService(client: mockClient);
+      final controller = InternshipFlowController(apiService: api);
+      addTearDown(() {
+        controller.dispose();
+        api.dispose();
+      });
+
+      final tpl = controller.fillableTemplates.first;
+
+      // 401
+      final r401 = await controller.generateAndDownloadDocument(
+        template: tpl,
+        outputExtension: 'pdf',
+        payload: const {'period_id': 'Y3_SUM'},
+        authorizationToken: 'expired-token',
+      );
+      expect(r401.succeeded, isFalse);
+      expect(r401.requiresReEvaluation, isTrue);
+      expect(r401.errorCode, 'DOCUMENT_AUTHORIZATION_INVALID');
+
+      // 403 DOCUMENT_NOT_AUTHORIZED
+      statusToReturn = 403;
+      codeToReturn = 'DOCUMENT_NOT_AUTHORIZED';
+      final r403Doc = await controller.generateAndDownloadDocument(
+        template: tpl,
+        outputExtension: 'pdf',
+        payload: const {'period_id': 'Y3_SUM'},
+        authorizationToken: 'tok',
+      );
+      expect(r403Doc.succeeded, isFalse);
+      expect(r403Doc.requiresReEvaluation, isFalse);
+      expect(r403Doc.message, contains('Komisyon'));
+
+      // 403 PERIOD_NOT_AUTHORIZED
+      codeToReturn = 'PERIOD_NOT_AUTHORIZED';
+      final r403Period = await controller.generateAndDownloadDocument(
+        template: tpl,
+        outputExtension: 'pdf',
+        payload: const {'period_id': 'Y1_SEM'},
+        authorizationToken: 'tok',
+      );
+      expect(r403Period.succeeded, isFalse);
+      expect(r403Period.message, contains('dönem'));
+
+      // 409 RULE_VERSION_CHANGED
+      statusToReturn = 409;
+      codeToReturn = 'RULE_VERSION_CHANGED';
+      final r409 = await controller.generateAndDownloadDocument(
+        template: tpl,
+        outputExtension: 'pdf',
+        payload: const {'period_id': 'Y3_SUM'},
+        authorizationToken: 'tok',
+      );
+      expect(r409.succeeded, isFalse);
+      expect(r409.requiresReEvaluation, isTrue);
+      expect(r409.message, contains('kuralları güncellendi'));
+
+      // 422 VALIDATION_ERROR
+      statusToReturn = 422;
+      codeToReturn = 'VALIDATION_ERROR';
+      detailsToReturn = {
+        'errors': [
+          {
+            'loc': ['body', 'student_no'],
+            'msg': 'String should have at least 3 characters',
+            'type': 'string_too_short',
+          },
+        ],
+      };
+      final r422 = await controller.generateAndDownloadDocument(
+        template: tpl,
+        outputExtension: 'pdf',
+        payload: const {'period_id': 'Y3_SUM'},
+        authorizationToken: 'tok',
+      );
+      expect(r422.succeeded, isFalse);
+      expect(r422.message, contains('student_no'));
+
+      // Never hit /download fallback!
+      expect(requestedPaths.every((p) => p == '/api/v1/documents/generate'), isTrue);
+    });
+  });
 }

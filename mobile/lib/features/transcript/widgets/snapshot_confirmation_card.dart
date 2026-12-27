@@ -21,6 +21,10 @@ class SnapshotConfirmationCard extends StatelessWidget {
     required this.onToggleAssumeInProgress,
     required this.onEvaluate,
     required this.onReset,
+    this.lowConfidenceFields = const [],
+    this.warnings = const [],
+    this.isEvaluating = false,
+    this.errorMessage,
   });
 
   final String fileName;
@@ -34,13 +38,17 @@ class SnapshotConfirmationCard extends StatelessWidget {
   final ValueChanged<bool> onToggleAssumeInProgress;
   final VoidCallback onEvaluate;
   final VoidCallback onReset;
+  final List<String> lowConfidenceFields;
+  final List<String> warnings;
+  final bool isEvaluating;
+  final String? errorMessage;
 
   bool get _hasManualChanges =>
       parsed.currentClassYear != confirmed.currentClassYear ||
-      parsed.isg1.grade != confirmed.isg1.grade ||
       parsed.isg1.detected != confirmed.isg1.detected ||
-      parsed.isg2.grade != confirmed.isg2.grade ||
+      parsed.isg1.grade != confirmed.isg1.grade ||
       parsed.isg2.detected != confirmed.isg2.detected ||
+      parsed.isg2.grade != confirmed.isg2.grade ||
       parsed.onlyInternshipRemaining != confirmed.onlyInternshipRemaining;
 
   String _formatLabel(TranscriptSourceFormat format) {
@@ -59,6 +67,73 @@ class SnapshotConfirmationCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (lowConfidenceFields.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: ErciyesColors.reviewBg,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: ErciyesColors.reviewFg.withAlpha(70)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.warning_amber_rounded,
+                  color: ErciyesColors.reviewFg,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Düşük güvenli alanlar tespit edildi (${lowConfidenceFields.join(', ')}). Onaylamadan önce lütfen değerleri dikkatle kontrol edin.',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: ErciyesColors.reviewFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+        if (warnings.isNotEmpty) ...[
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Ayrıştırma Uyarıları',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 6),
+                for (final warning in warnings)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.info_outline_rounded,
+                          size: 16,
+                          color: ErciyesColors.reviewFg,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            warning,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         SectionCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,7 +161,7 @@ class SnapshotConfirmationCard extends StatelessWidget {
                     variant: ErciyesButtonVariant.ghost,
                     expanded: false,
                     compact: true,
-                    onPressed: onReset,
+                    onPressed: isEvaluating ? null : onReset,
                   ),
                 ],
               ),
@@ -127,11 +202,17 @@ class SnapshotConfirmationCard extends StatelessWidget {
                   final detected = grade != 'YOK';
                   onUpdateSnapshot(
                     confirmed.copyWith(
-                      isg1: confirmed.isg1.copyWith(
-                        detected: detected,
-                        courseCode: detected ? 'YZ 108' : null,
-                        grade: detected ? grade : null,
-                      ),
+                      isg1: detected
+                          ? confirmed.isg1.copyWith(
+                              detected: true,
+                              courseCode:
+                                  confirmed.isg1.courseCode ?? 'YZ 108',
+                              grade: grade,
+                            )
+                          : confirmed.isg1.copyWith(
+                              detected: false,
+                              clearCourseFields: true,
+                            ),
                     ),
                   );
                 },
@@ -146,11 +227,17 @@ class SnapshotConfirmationCard extends StatelessWidget {
                   final detected = grade != 'YOK';
                   onUpdateSnapshot(
                     confirmed.copyWith(
-                      isg2: confirmed.isg2.copyWith(
-                        detected: detected,
-                        courseCode: detected ? 'YZ 310' : null,
-                        grade: detected ? grade : null,
-                      ),
+                      isg2: detected
+                          ? confirmed.isg2.copyWith(
+                              detected: true,
+                              courseCode:
+                                  confirmed.isg2.courseCode ?? 'YZ 310',
+                              grade: grade,
+                            )
+                          : confirmed.isg2.copyWith(
+                              detected: false,
+                              clearCourseFields: true,
+                            ),
                     ),
                   );
                 },
@@ -184,7 +271,7 @@ class SnapshotConfirmationCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 subtitle: Text(
-                  'Simülasyon amaçlıdır; kesin belge için final notu gereklidir.',
+                  'Simülasyon amaçlıdır; koşullu sonuçla otomatik belge üretilmez.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 value: assumeInProgressPassed,
@@ -224,6 +311,40 @@ class SnapshotConfirmationCard extends StatelessWidget {
             ),
           ),
         ],
+        if (errorMessage != null && errorMessage!.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: ErciyesColors.notEligibleBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: ErciyesColors.notEligibleFg.withAlpha(70),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  size: 18,
+                  color: ErciyesColors.notEligibleFg,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    errorMessage!,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: ErciyesColors.notEligibleFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         SectionCard(
           child: Column(
@@ -244,9 +365,11 @@ class SnapshotConfirmationCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               ErciyesButton(
-                label: 'Uygunluğu Değerlendir (v3.1.0)',
+                label: 'Uygunluğu Değerlendir',
                 icon: Icons.verified_outlined,
-                onPressed: studentConfirmed ? onEvaluate : null,
+                isLoading: isEvaluating,
+                onPressed:
+                    studentConfirmed && !isEvaluating ? onEvaluate : null,
               ),
             ],
           ),
