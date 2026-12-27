@@ -78,6 +78,37 @@ async function tryRefreshAccessToken(): Promise<boolean> {
   return refreshPromise;
 }
 
+async function parseErrorEnvelope(
+  res: Response,
+  fallbackMessage: string
+): Promise<ApiErrorEnvelope> {
+  const fallback: ApiErrorEnvelope = {
+    code: `HTTP_${res.status}`,
+    message: res.statusText || fallbackMessage,
+  };
+  try {
+    const body = (await res.json()) as {
+      detail?: ApiErrorEnvelope | string;
+      error?: ApiErrorEnvelope;
+    } & Partial<ApiErrorEnvelope>;
+    if (body.code && body.message) {
+      return body as ApiErrorEnvelope;
+    }
+    if (body.detail && typeof body.detail === "object" && body.detail.code && body.detail.message) {
+      return body.detail;
+    }
+    if (typeof body.detail === "string" && body.detail.trim()) {
+      return { code: fallback.code, message: body.detail };
+    }
+    if (body.error && typeof body.error === "object" && body.error.code && body.error.message) {
+      return body.error;
+    }
+  } catch {
+    // ignore non-json body
+  }
+  return fallback;
+}
+
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
   const headers = new Headers(init.headers);
   if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -106,20 +137,7 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   }
 
   if (!res.ok) {
-    let envelope: ApiErrorEnvelope = {
-      code: `HTTP_${res.status}`,
-      message: res.statusText || "İstek başarısız oldu",
-    };
-    try {
-      const body = (await res.json()) as { detail?: ApiErrorEnvelope } & Partial<ApiErrorEnvelope>;
-      if (body.detail && typeof body.detail === "object") {
-        envelope = body.detail;
-      } else if (body.code && body.message) {
-        envelope = body as ApiErrorEnvelope;
-      }
-    } catch {
-      // ignore non-json body
-    }
+    const envelope = await parseErrorEnvelope(res, "İstek başarısız oldu");
     throw new ApiClientError(res.status, envelope);
   }
 
@@ -487,16 +505,7 @@ export const adminApi = {
       }
     }
     if (!res.ok) {
-      let envelope: ApiErrorEnvelope = {
-        code: `HTTP_${res.status}`,
-        message: "Şablon indirilemedi.",
-      };
-      try {
-        const parsed = (await res.json()) as { error?: ApiErrorEnvelope } | ApiErrorEnvelope;
-        envelope = "error" in parsed && parsed.error ? parsed.error : (parsed as ApiErrorEnvelope);
-      } catch {
-        // non-JSON response
-      }
+      const envelope = await parseErrorEnvelope(res, "Şablon indirilemedi.");
       throw new ApiClientError(res.status, envelope);
     }
 

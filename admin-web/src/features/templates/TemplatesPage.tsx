@@ -54,11 +54,19 @@ export function TemplatesPage() {
   const handleUpload = async () => {
     setError(null);
     setMessage(null);
+    if (!name.trim() || !version.trim()) {
+      setError("Şablon adı ve sürüm alanları boş bırakılamaz.");
+      return;
+    }
+    if (!file) {
+      setError("Yüklemek için lütfen bir .docx veya .pdf şablon dosyası seçin.");
+      return;
+    }
     const fd = new FormData();
     fd.append("template_key", templateKey);
-    fd.append("name", name);
-    fd.append("version", version);
-    if (file) fd.append("file", file);
+    fd.append("name", name.trim());
+    fd.append("version", version.trim());
+    fd.append("file", file);
     try {
       await adminApi.uploadTemplate(fd);
       setMessage("Yeni şablon sürümü doğrulandı ve yüklendi.");
@@ -189,9 +197,14 @@ export function TemplatesPage() {
                             size="sm"
                             onClick={async () => {
                               setError(null);
-                              await adminApi.activateTemplate(tpl.id);
-                              setMessage(`${tpl.name} (v${tpl.version}) aktif şablon yapıldı.`);
-                              await query.refetch();
+                              setMessage(null);
+                              try {
+                                await adminApi.activateTemplate(tpl.id);
+                                setMessage(`${tpl.name} (v${tpl.version}) aktif şablon yapıldı.`);
+                                await query.refetch();
+                              } catch (err) {
+                                setError(formatApiError(err));
+                              }
                             }}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" /> Aktifleştir

@@ -213,8 +213,15 @@ export function RagKnowledgePage() {
                         variant="ghost"
                         size="sm"
                         onClick={async () => {
-                          await adminApi.archiveRagSource(src.id);
-                          await sourcesQuery.refetch();
+                          setErr(null);
+                          setMsg(null);
+                          try {
+                            await adminApi.archiveRagSource(src.id);
+                            setMsg(`${src.source_title} arşivlendi.`);
+                            await sourcesQuery.refetch();
+                          } catch (e) {
+                            setErr(formatApiError(e));
+                          }
                         }}
                       >
                         <Archive className="h-4 w-4 text-red-600" />
