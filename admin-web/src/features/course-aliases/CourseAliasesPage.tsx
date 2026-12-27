@@ -1,23 +1,25 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
-import { Alert, Table } from "@/components/ui/primitives";
+import { Alert, Dialog, Switch, Table } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/client";
+import type { CourseAliasRecord } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
 
 export function CourseAliasesPage() {
   const query = useQuery({
     queryKey: ["course-aliases"],
-    queryFn: () => adminApi.listCourseAliases(),
+    queryFn: () => adminApi.listCourseAliases(true),
   });
 
   const [courseType, setCourseType] = useState<"ISG1" | "ISG2">("ISG1");
   const [courseCode, setCourseCode] = useState("");
   const [courseNameAlias, setCourseNameAlias] = useState("");
+  const [editing, setEditing] = useState<CourseAliasRecord | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
@@ -44,6 +46,29 @@ export function CourseAliasesPage() {
     }
   };
 
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    setErr(null);
+    setMsg(null);
+    if (!editing.course_code.trim() || !editing.course_name_alias.trim()) {
+      setErr("Ders kodu ve transkript ders adı alanları zorunludur.");
+      return;
+    }
+    try {
+      await adminApi.updateCourseAlias(editing.id, {
+        course_type: editing.course_type,
+        course_code: editing.course_code.trim().toUpperCase(),
+        course_name_alias: editing.course_name_alias.trim(),
+        is_active: editing.is_active,
+      });
+      setMsg(`${editing.course_code} güncellendi.`);
+      setEditing(null);
+      await query.refetch();
+    } catch (e) {
+      setErr(formatApiError(e));
+    }
+  };
+
   return (
     <Card>
       <CardHeader>
@@ -55,6 +80,7 @@ export function CourseAliasesPage() {
       <CardContent className="space-y-4">
         {msg && <Alert variant="success">{msg}</Alert>}
         {err && <Alert variant="danger">{err}</Alert>}
+
         <div className="grid gap-3 rounded-lg border bg-slate-50 p-3 md:grid-cols-4">
           <div>
             <Label>Ders Tipi</Label>
@@ -69,7 +95,7 @@ export function CourseAliasesPage() {
           <div>
             <Label>Ders Kodu</Label>
             <Input
-              placeholder="Örn: ISG103"
+              placeholder="Örn: YZ 108"
               value={courseCode}
               onChange={(e) => setCourseCode(e.target.value)}
             />
@@ -95,8 +121,9 @@ export function CourseAliasesPage() {
               <th className="py-2 pr-3">Tip</th>
               <th className="py-2 pr-3">Kod</th>
               <th className="py-2 pr-3">Ders Adı</th>
+              <th className="py-2 pr-3">Durum</th>
               <th className="py-2 pr-3">Güncelleyen</th>
-              <th className="py-2 text-right">Sil</th>
+              <th className="py-2 text-right">İşlemler</th>
             </tr>
           </thead>
           <tbody>
@@ -109,8 +136,34 @@ export function CourseAliasesPage() {
                 </td>
                 <td className="py-2 pr-3 font-mono text-xs font-semibold">{item.course_code}</td>
                 <td className="py-2 pr-3">{item.course_name_alias}</td>
+                <td className="py-2 pr-3">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      checked={item.is_active}
+                      onCheckedChange={async (checked) => {
+                        setErr(null);
+                        setMsg(null);
+                        try {
+                          await adminApi.updateCourseAlias(item.id, { is_active: checked });
+                          setMsg(
+                            `${item.course_code} ${checked ? "aktif" : "pasif"} duruma alındı.`
+                          );
+                          await query.refetch();
+                        } catch (e) {
+                          setErr(formatApiError(e));
+                        }
+                      }}
+                    />
+                    <span className="text-xs text-slate-500">
+                      {item.is_active ? "Aktif" : "Pasif"}
+                    </span>
+                  </div>
+                </td>
                 <td className="py-2 pr-3 text-xs text-slate-500">{item.updated_by}</td>
-                <td className="py-2 text-right">
+                <td className="flex justify-end gap-1 py-2">
+                  <Button variant="ghost" size="sm" onClick={() => setEditing({ ...item })}>
+                    <Pencil className="h-3.5 w-3.5 text-slate-600" />
+                  </Button>
                   <Button
                     variant="ghost"
                     size="sm"
@@ -134,6 +187,61 @@ export function CourseAliasesPage() {
           </tbody>
         </Table>
       </CardContent>
+
+      <Dialog
+        open={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        title={`Takma Ad Düzenle (${editing?.course_code ?? ""})`}
+      >
+        {editing && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Ders Tipi</Label>
+                <Select
+                  value={editing.course_type}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      course_type: e.target.value as "ISG1" | "ISG2",
+                    })
+                  }
+                >
+                  <option value="ISG1">İSG 1</option>
+                  <option value="ISG2">İSG 2</option>
+                </Select>
+              </div>
+              <div>
+                <Label>Ders Kodu</Label>
+                <Input
+                  value={editing.course_code}
+                  onChange={(e) => setEditing({ ...editing, course_code: e.target.value })}
+                />
+              </div>
+            </div>
+            <div>
+              <Label>Transkript Ders Adı</Label>
+              <Input
+                value={editing.course_name_alias}
+                onChange={(e) => setEditing({ ...editing, course_name_alias: e.target.value })}
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={editing.is_active}
+                onCheckedChange={(v) => setEditing({ ...editing, is_active: v })}
+              />
+              <Label>Aktif</Label>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setEditing(null)}>
+                İptal
+              </Button>
+              <Button onClick={handleSaveEdit}>Kaydet</Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
     </Card>
   );
 }

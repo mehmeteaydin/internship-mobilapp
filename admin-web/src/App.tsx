@@ -84,7 +84,9 @@ function AdminShell() {
         config_json: config,
         lock_version: activeDraft.lock_version,
       });
-      setSaveMessage(`Taslak kaydedildi (${updated.version_tag}, lock_version: ${updated.lock_version}).`);
+      setSaveMessage(
+        `Taslak kaydedildi (${updated.version_tag}, lock_version: ${updated.lock_version}).`
+      );
       await ruleSetsQuery.refetch();
     } catch (err) {
       setGlobalError(formatApiError(err));
@@ -103,6 +105,18 @@ function AdminShell() {
         `v3.${ruleSets.length + 1}.0-draft`
       );
       setSaveMessage(`Yeni taslak oluşturuldu (${created.version_tag}).`);
+      await ruleSetsQuery.refetch();
+    } catch (err) {
+      setGlobalError(formatApiError(err));
+    }
+  };
+
+  const handleDeleteDraft = async (id: string) => {
+    setGlobalError(null);
+    setSaveMessage(null);
+    try {
+      await adminApi.deleteRuleDraft(id);
+      setSaveMessage("Taslak sürüm silindi.");
       await ruleSetsQuery.refetch();
     } catch (err) {
       setGlobalError(formatApiError(err));
@@ -156,6 +170,7 @@ function AdminShell() {
             activeDraft={activeDraft}
             onSaveDraft={handleSaveDraft}
             onCreateDraft={handleCreateDraft}
+            onDeleteDraft={handleDeleteDraft}
             saving={savingDraft}
             saveMessage={saveMessage}
           />

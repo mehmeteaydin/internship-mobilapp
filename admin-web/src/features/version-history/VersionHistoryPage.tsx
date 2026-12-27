@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Play, CheckCircle2, RotateCcw, Plus } from "lucide-react";
+import { Play, CheckCircle2, RotateCcw, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,6 +18,7 @@ export function VersionHistoryPage({
 }) {
   const [simResult, setSimResult] = useState<SimulateDiffResponse | null>(null);
   const [publishTarget, setPublishTarget] = useState<RuleSetRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RuleSetRecord | null>(null);
   const [approvedBy, setApprovedBy] = useState("Bölüm Staj Komisyonu (Yazılı Onay)");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -50,6 +51,20 @@ export function VersionHistoryPage({
     try {
       const created = await adminApi.rollbackRuleSet(rs.id);
       setStatusMsg(`Eski sürüm silinmeden yeni rollback sürümü (${created.version_tag}) yayınlandı.`);
+      await onRefresh();
+    } catch (err) {
+      setErrorMsg(formatApiError(err));
+    }
+  };
+
+  const handleDeleteDraft = async () => {
+    if (!deleteTarget) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      await adminApi.deleteRuleDraft(deleteTarget.id);
+      setStatusMsg(`${deleteTarget.version_tag} taslağı silindi.`);
+      setDeleteTarget(null);
       await onRefresh();
     } catch (err) {
       setErrorMsg(formatApiError(err));
@@ -117,9 +132,19 @@ export function VersionHistoryPage({
                       <Play className="h-3.5 w-3.5" /> Simulate & Diff
                     </Button>
                     {rs.status === "DRAFT" ? (
-                      <Button size="sm" onClick={() => setPublishTarget(rs)}>
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Yayınla
-                      </Button>
+                      <>
+                        <Button size="sm" onClick={() => setPublishTarget(rs)}>
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Yayınla
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDeleteTarget(rs)}
+                          title="Taslağı Sil"
+                        >
+                          <Trash2 className="h-4 w-4 text-red-600" />
+                        </Button>
+                      </>
                     ) : (
                       <>
                         <Button variant="secondary" size="sm" onClick={() => handleCreateDraft(rs)}>
@@ -203,6 +228,26 @@ export function VersionHistoryPage({
               İptal
             </Button>
             <Button onClick={handlePublish}>Onayla ve Yayınla</Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title={`Taslağı Sil (${deleteTarget?.version_tag})`}
+      >
+        <div className="space-y-4">
+          <Alert variant="danger">
+            Bu DRAFT sürümü kalıcı olarak silinecektir. Yayınlanmış ve arşivlenmiş sürümler etkilenmez.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+              İptal
+            </Button>
+            <Button variant="destructive" onClick={handleDeleteDraft}>
+              Silmeyi Onayla
+            </Button>
           </div>
         </div>
       </Dialog>

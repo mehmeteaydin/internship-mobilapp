@@ -19,12 +19,14 @@ export function RuleMatrixPage({
   activeDraft,
   onSaveDraft,
   onCreateDraft,
+  onDeleteDraft,
   saving,
   saveMessage,
 }: {
   activeDraft: RuleSetRecord | null;
   onSaveDraft: (config: RuleConfigV31) => Promise<void>;
   onCreateDraft: () => Promise<void>;
+  onDeleteDraft: (id: string) => Promise<void>;
   saving: boolean;
   saveMessage: string | null;
 }) {
@@ -33,6 +35,7 @@ export function RuleMatrixPage({
   );
   const [maxYears, setMaxYears] = useState(5);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [overrideModalOpen, setOverrideModalOpen] = useState(false);
   const [newOverride, setNewOverride] = useState<PeriodOverride>({
     override_id: `committee-decision-${new Date().getFullYear()}-002`,
@@ -135,6 +138,14 @@ export function RuleMatrixPage({
           <Button onClick={handleSave} disabled={saving || validationErrors.length > 0}>
             <Save className="h-4 w-4" />
             {saving ? "Kaydediliyor..." : "Taslağı Kaydet (PATCH)"}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setDeleteDialogOpen(true)}
+            disabled={saving}
+          >
+            <Trash2 className="h-4 w-4 text-red-600" /> Taslağı Sil
           </Button>
         </div>
       </div>
@@ -531,6 +542,33 @@ export function RuleMatrixPage({
               İptal
             </Button>
             <Button onClick={handleAddOverride}>Doğrula ve Ekle</Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={deleteDialogOpen}
+        onClose={() => setDeleteDialogOpen(false)}
+        title={`Taslağı Sil (${activeDraft.version_tag})`}
+      >
+        <div className="space-y-4">
+          <Alert variant="danger">
+            Bu DRAFT sürümü kalıcı olarak silinecektir. Yayınlanmış ve arşivlenmiş sürümler etkilenmez.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={saving}
+              onClick={async () => {
+                await onDeleteDraft(activeDraft.id);
+                setDeleteDialogOpen(false);
+              }}
+            >
+              Silmeyi Onayla
+            </Button>
           </div>
         </div>
       </Dialog>
