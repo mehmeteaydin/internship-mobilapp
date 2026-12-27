@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -6,6 +6,14 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import {
+  BrowserRouter,
+  Link,
+  Navigate,
+  NavLink,
+  Route,
+  Routes,
+} from "react-router-dom";
 import {
   BookOpen,
   Calendar,
@@ -23,7 +31,6 @@ import { AcademicCalendarPage } from "@/features/academic-calendar/AcademicCalen
 import { AuthProvider, formatApiError, useAuth } from "@/features/auth/AuthContext";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { CourseAliasesPage } from "@/features/course-aliases/CourseAliasesPage";
-import { FlowchartViewerPage } from "@/features/flowchart-viewer/FlowchartViewerPage";
 import { RagKnowledgePage } from "@/features/rag-knowledge/RagKnowledgePage";
 import { RuleMatrixPage } from "@/features/rule-matrix/RuleMatrixPage";
 import type { RuleConfigV31 } from "@/features/rule-matrix/schema";
@@ -34,29 +41,56 @@ import {
 } from "@/features/version-history/VersionHistoryPage";
 import { adminApi } from "@/lib/api/client";
 
-type TabId =
-  | "matrix"
-  | "flowchart"
-  | "versions"
-  | "calendar"
-  | "aliases"
-  | "templates"
-  | "rag";
+const LazyFlowchartViewerPage = lazy(() =>
+  import("@/features/flowchart-viewer/FlowchartViewerPage").then((m) => ({
+    default: m.FlowchartViewerPage,
+  }))
+);
 
-const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Sliders }> = [
-  { id: "matrix", label: "Kural Matrisi & Overrides", icon: Sliders },
-  { id: "flowchart", label: "Canlı Flowchart", icon: GitBranch },
-  { id: "versions", label: "Simülasyon & Sürümler", icon: History },
-  { id: "calendar", label: "Takvim & Tatiller", icon: Calendar },
-  { id: "aliases", label: "İSG Takma Adları", icon: Tag },
-  { id: "templates", label: "DOCX Şablonları", icon: FileText },
-  { id: "rag", label: "RAG Bilgi Tabanı", icon: BookOpen },
+const NAV_ITEMS: Array<{ to: string; label: string; icon: typeof Sliders }> = [
+  { to: "/matrix", label: "Kural Matrisi & Overrides", icon: Sliders },
+  { to: "/flowchart", label: "Canlı Flowchart", icon: GitBranch },
+  { to: "/versions", label: "Simülasyon & Sürümler", icon: History },
+  { to: "/calendar", label: "Takvim & Tatiller", icon: Calendar },
+  { to: "/aliases", label: "İSG Takma Adları", icon: Tag },
+  { to: "/templates", label: "Şablonlar", icon: FileText },
+  { to: "/rag", label: "RAG Bilgi Tabanı", icon: BookOpen },
 ];
+
+function RuleSetsGuard({
+  loading,
+  error,
+  onRetry,
+  children,
+}: {
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  children: React.ReactNode;
+}) {
+  if (loading) {
+    return (
+      <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+        Kural sürümleri yükleniyor...
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <Alert variant="danger" className="mb-4 flex items-center justify-between gap-4">
+        <span>Kural sürümleri alınamadı: {formatApiError(error)}</span>
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Tekrar Dene
+        </Button>
+      </Alert>
+    );
+  }
+  return <>{children}</>;
+}
 
 function AdminShell() {
   const { admin, loading, logout } = useAuth();
   const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState<TabId>("matrix");
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
 
@@ -172,21 +206,21 @@ function AdminShell() {
         <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                    isActive
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  }`
+                }
               >
                 <Icon className="h-3.5 w-3.5" />
                 {item.label}
-              </button>
+              </NavLink>
             );
           })}
         </nav>
@@ -195,48 +229,85 @@ function AdminShell() {
       <main className="mx-auto max-w-7xl p-4 sm:p-6">
         {globalError && <Alert variant="danger" className="mb-4">{globalError}</Alert>}
 
-        {(activeTab === "matrix" || activeTab === "flowchart" || activeTab === "versions") &&
-        ruleSetsQuery.isLoading ? (
-          <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
-            Kural sürümleri yükleniyor...
-          </div>
-        ) : (activeTab === "matrix" || activeTab === "flowchart" || activeTab === "versions") &&
-          ruleSetsQuery.isError ? (
-          <Alert variant="danger" className="mb-4 flex items-center justify-between gap-4">
-            <span>Kural sürümleri alınamadı: {formatApiError(ruleSetsQuery.error)}</span>
-            <Button variant="outline" size="sm" onClick={() => void ruleSetsQuery.refetch()}>
-              Tekrar Dene
-            </Button>
-          </Alert>
-        ) : (
-          <>
-            {activeTab === "matrix" && (
-              <RuleMatrixPage
-                activeDraft={activeDraft}
-                onSaveDraft={handleSaveDraft}
-                onCreateDraft={handleCreateDraft}
-                onDeleteDraft={handleDeleteDraft}
-                saving={ruleMutationPending}
-                saveMessage={saveMessage}
-              />
-            )}
-            {activeTab === "flowchart" && previewConfig && (
-              <FlowchartViewerPage config={previewConfig} />
-            )}
-            {activeTab === "versions" && (
-              <VersionHistoryPage
-                ruleSets={ruleSets}
-                onRefresh={async () => {
-                  await qc.invalidateQueries({ queryKey: ["rule-sets"] });
-                }}
-              />
-            )}
-          </>
-        )}
-        {activeTab === "calendar" && <AcademicCalendarPage />}
-        {activeTab === "aliases" && <CourseAliasesPage />}
-        {activeTab === "templates" && <TemplatesPage />}
-        {activeTab === "rag" && <RagKnowledgePage />}
+        <Routes>
+          <Route path="/" element={<Navigate to="/matrix" replace />} />
+          <Route
+            path="/matrix"
+            element={
+              <RuleSetsGuard
+                loading={ruleSetsQuery.isLoading}
+                error={ruleSetsQuery.isError ? ruleSetsQuery.error : null}
+                onRetry={() => void ruleSetsQuery.refetch()}
+              >
+                <RuleMatrixPage
+                  activeDraft={activeDraft}
+                  onSaveDraft={handleSaveDraft}
+                  onCreateDraft={handleCreateDraft}
+                  onDeleteDraft={handleDeleteDraft}
+                  saving={ruleMutationPending}
+                  saveMessage={saveMessage}
+                />
+              </RuleSetsGuard>
+            }
+          />
+          <Route
+            path="/flowchart"
+            element={
+              <RuleSetsGuard
+                loading={ruleSetsQuery.isLoading}
+                error={ruleSetsQuery.isError ? ruleSetsQuery.error : null}
+                onRetry={() => void ruleSetsQuery.refetch()}
+              >
+                {previewConfig ? (
+                  <Suspense
+                    fallback={
+                      <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+                        Akış diyagramı yükleniyor...
+                      </div>
+                    }
+                  >
+                    <LazyFlowchartViewerPage config={previewConfig} />
+                  </Suspense>
+                ) : null}
+              </RuleSetsGuard>
+            }
+          />
+          <Route
+            path="/versions"
+            element={
+              <RuleSetsGuard
+                loading={ruleSetsQuery.isLoading}
+                error={ruleSetsQuery.isError ? ruleSetsQuery.error : null}
+                onRetry={() => void ruleSetsQuery.refetch()}
+              >
+                <VersionHistoryPage
+                  ruleSets={ruleSets}
+                  onRefresh={async () => {
+                    await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+                  }}
+                />
+              </RuleSetsGuard>
+            }
+          />
+          <Route path="/calendar" element={<AcademicCalendarPage />} />
+          <Route path="/aliases" element={<CourseAliasesPage />} />
+          <Route path="/templates" element={<TemplatesPage />} />
+          <Route path="/rag" element={<RagKnowledgePage />} />
+          <Route
+            path="*"
+            element={
+              <div className="space-y-3 rounded-lg border bg-white p-8 text-center">
+                <h2 className="text-lg font-semibold text-slate-900">Sayfa Bulunamadı (404)</h2>
+                <p className="text-sm text-slate-500">Aradığınız yönetim paneli sayfası mevcut değil.</p>
+                <Link to="/matrix">
+                  <Button variant="outline" size="sm">
+                    Kural Matrisine Dön
+                  </Button>
+                </Link>
+              </div>
+            }
+          />
+        </Routes>
       </main>
     </div>
   );
@@ -247,9 +318,11 @@ const queryClient = new QueryClient();
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <AdminShell />
-      </AuthProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <AdminShell />
+        </AuthProvider>
+      </BrowserRouter>
     </QueryClientProvider>
   );
 }

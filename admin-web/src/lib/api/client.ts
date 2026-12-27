@@ -78,7 +78,7 @@ async function tryRefreshAccessToken(): Promise<boolean> {
   return refreshPromise;
 }
 
-async function parseErrorEnvelope(
+export async function parseErrorEnvelope(
   res: Response,
   fallbackMessage: string
 ): Promise<ApiErrorEnvelope> {
@@ -472,9 +472,14 @@ export const adminApi = {
   },
 
   // Templates
-  async listTemplates(): Promise<DocumentTemplateRecord[]> {
-    if (USE_MOCK) return [...mockStore.templates];
-    return request<DocumentTemplateRecord[]>("/api/v1/admin/templates");
+  async listTemplates(includeArchived = false): Promise<DocumentTemplateRecord[]> {
+    if (USE_MOCK) {
+      return includeArchived
+        ? [...mockStore.templates]
+        : mockStore.templates.filter((t) => !t.archived_at);
+    }
+    const qs = includeArchived ? "?include_archived=true" : "";
+    return request<DocumentTemplateRecord[]>(`/api/v1/admin/templates${qs}`);
   },
 
   async uploadTemplate(formData: FormData): Promise<DocumentTemplateRecord> {
@@ -612,9 +617,14 @@ export const adminApi = {
   },
 
   // RAG sources & jobs
-  async listRagSources(): Promise<RagSourceRecord[]> {
-    if (USE_MOCK) return [...mockStore.ragSources];
-    return request<RagSourceRecord[]>("/api/v1/admin/rag/sources");
+  async listRagSources(includeArchived = false): Promise<RagSourceRecord[]> {
+    if (USE_MOCK) {
+      return includeArchived
+        ? [...mockStore.ragSources]
+        : mockStore.ragSources.filter((s) => s.status === "ACTIVE" && !s.archived_at);
+    }
+    const qs = includeArchived ? "?include_archived=true" : "";
+    return request<RagSourceRecord[]>(`/api/v1/admin/rag/sources${qs}`);
   },
 
   async getRagSourceDetail(id: string): Promise<RagSourceRecord> {
