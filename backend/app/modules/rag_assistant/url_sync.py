@@ -9,6 +9,7 @@ import httpx
 from fastapi import HTTPException, status
 from lxml import html as lxml_html
 
+from app.core.errors import ApiError
 from app.modules.rag_assistant.chunking import compute_sha256
 
 ALLOWED_SYNC_HOSTS = frozenset({"ym.erciyes.edu.tr"})
@@ -258,19 +259,40 @@ def parse_erciyes_staj_ilkeleri_html(
 
 async def fetch_official_html(url: str) -> str:
     safe_url = validate_allowed_sync_url(url)
-    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-        resp = await client.get(
-            safe_url,
-            headers={"User-Agent": "StajYardimcisi-OfficialSync/3.1"},
-        )
-        resp.raise_for_status()
-        final_host = (urlparse(str(resp.url)).hostname or "").lower()
-        if final_host not in ALLOWED_SYNC_HOSTS:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={
-                    "code": "RAG_SYNC_REDIRECT_NOT_ALLOWED",
-                    "message": "Yönlendirilen hedef alan adı izin listesinde değil.",
-                },
+    try:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+            resp = await client.get(
+                safe_url,
+                headers={"User-Agent": "StajYardimcisi-OfficialSync/3.1"},
             )
-        return resp.text
+            resp.raise_for_status()
+    except httpx.TimeoutException as exc:
+        raise ApiError(
+            status_code=504,
+            code="RAG_SYNC_UPSTREAM_TIMEOUT",
+            message="Resmî Erciyes sayfasına erişim zaman aşımına uğradı.",
+        ) from exc
+    except httpx.HTTPStatusError as exc:
+        raise ApiError(
+            status_code=502,
+            code="RAG_SYNC_UPSTREAM_ERROR",
+            message=f"Resmî kaynak sayfası hata döndürdü (HTTP {exc.response.status_code}).",
+            details={"upstream_status": exc.response.status_code},
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise ApiError(
+            status_code=502,
+            code="RAG_SYNC_UPSTREAM_UNAVAILABLE",
+            message="Resmî Erciyes sayfasına şu anda ulaşılamıyor.",
+        ) from exc
+
+    final_host = (urlparse(str(resp.url)).hostname or "").lower()
+    if final_host not in ALLOWED_SYNC_HOSTS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "RAG_SYNC_REDIRECT_NOT_ALLOWED",
+                "message": "Yönlendirilen hedef alan adı izin listesinde değil.",
+            },
+        )
+    return resp.text
