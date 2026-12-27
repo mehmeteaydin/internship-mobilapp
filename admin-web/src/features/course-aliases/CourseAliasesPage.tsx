@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,7 @@ import type { CourseAliasRecord } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
 
 export function CourseAliasesPage() {
+  const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["course-aliases"],
     queryFn: () => adminApi.listCourseAliases(true),
@@ -23,30 +24,63 @@ export function CourseAliasesPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const handleAdd = async () => {
+  const createMutation = useMutation({
+    mutationFn: (payload: Omit<CourseAliasRecord, "id" | "updated_by" | "updated_at">) =>
+      adminApi.createCourseAlias(payload),
+    onSuccess: async () => {
+      setCourseCode("");
+      setCourseNameAlias("");
+      setMsg("Ders kodu takma adı eklendi.");
+      await qc.invalidateQueries({ queryKey: ["course-aliases"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: ({
+      id,
+      data,
+      successText,
+      closeModal,
+    }: {
+      id: string;
+      data: Partial<Omit<CourseAliasRecord, "id" | "updated_by" | "updated_at">>;
+      successText: string;
+      closeModal?: boolean;
+    }) => adminApi.updateCourseAlias(id, data).then(() => ({ successText, closeModal })),
+    onSuccess: async (res) => {
+      setMsg(res.successText);
+      if (res.closeModal) setEditing(null);
+      await qc.invalidateQueries({ queryKey: ["course-aliases"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (item: CourseAliasRecord) => adminApi.deleteCourseAlias(item.id),
+    onSuccess: async (_, item) => {
+      setMsg(`${item.course_code} takma adı silindi.`);
+      await qc.invalidateQueries({ queryKey: ["course-aliases"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const handleAdd = () => {
     setErr(null);
     setMsg(null);
     if (!courseCode.trim() || !courseNameAlias.trim()) {
       setErr("Ders kodu ve transkript ders adı alanları zorunludur.");
       return;
     }
-    try {
-      await adminApi.createCourseAlias({
-        course_type: courseType,
-        course_code: courseCode.trim().toUpperCase(),
-        course_name_alias: courseNameAlias.trim(),
-        is_active: true,
-      });
-      setCourseCode("");
-      setCourseNameAlias("");
-      setMsg("Ders kodu takma adı eklendi.");
-      await query.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
+    createMutation.mutate({
+      course_type: courseType,
+      course_code: courseCode.trim().toUpperCase(),
+      course_name_alias: courseNameAlias.trim(),
+      is_active: true,
+    });
   };
 
-  const handleSaveEdit = async () => {
+  const handleSaveEdit = () => {
     if (!editing) return;
     setErr(null);
     setMsg(null);
@@ -54,19 +88,17 @@ export function CourseAliasesPage() {
       setErr("Ders kodu ve transkript ders adı alanları zorunludur.");
       return;
     }
-    try {
-      await adminApi.updateCourseAlias(editing.id, {
+    updateMutation.mutate({
+      id: editing.id,
+      data: {
         course_type: editing.course_type,
         course_code: editing.course_code.trim().toUpperCase(),
         course_name_alias: editing.course_name_alias.trim(),
         is_active: editing.is_active,
-      });
-      setMsg(`${editing.course_code} güncellendi.`);
-      setEditing(null);
-      await query.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
+      },
+      successText: `${editing.course_code} güncellendi.`,
+      closeModal: true,
+    });
   };
 
   return (
@@ -109,8 +141,9 @@ export function CourseAliasesPage() {
             />
           </div>
           <div className="flex items-end">
-            <Button className="w-full" onClick={handleAdd}>
-              <Plus className="h-4 w-4" /> Takma Ad Ekle
+            <Button className="w-full" disabled={createMutation.isPending} onClick={handleAdd}>
+              <Plus className="h-4 w-4" />
+              {createMutation.isPending ? "Ekleniyor..." : "Takma Ad Ekle"}
             </Button>
           </div>
         </div>
@@ -140,18 +173,15 @@ export function CourseAliasesPage() {
                   <div className="flex items-center gap-2">
                     <Switch
                       checked={item.is_active}
-                      onCheckedChange={async (checked) => {
+                      disabled={updateMutation.isPending}
+                      onCheckedChange={(checked) => {
                         setErr(null);
                         setMsg(null);
-                        try {
-                          await adminApi.updateCourseAlias(item.id, { is_active: checked });
-                          setMsg(
-                            `${item.course_code} ${checked ? "aktif" : "pasif"} duruma alındı.`
-                          );
-                          await query.refetch();
-                        } catch (e) {
-                          setErr(formatApiError(e));
-                        }
+                        updateMutation.mutate({
+                          id: item.id,
+                          data: { is_active: checked },
+                          successText: `${item.course_code} ${checked ? "aktif" : "pasif"} duruma alındı.`,
+                        });
                       }}
                     />
                     <span className="text-xs text-slate-500">
@@ -167,16 +197,11 @@ export function CourseAliasesPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={async () => {
+                    disabled={deleteMutation.isPending}
+                    onClick={() => {
                       setErr(null);
                       setMsg(null);
-                      try {
-                        await adminApi.deleteCourseAlias(item.id);
-                        setMsg(`${item.course_code} takma adı silindi.`);
-                        await query.refetch();
-                      } catch (e) {
-                        setErr(formatApiError(e));
-                      }
+                      deleteMutation.mutate(item);
                     }}
                   >
                     <Trash2 className="h-4 w-4 text-red-600" />
@@ -237,7 +262,9 @@ export function CourseAliasesPage() {
               <Button variant="outline" onClick={() => setEditing(null)}>
                 İptal
               </Button>
-              <Button onClick={handleSaveEdit}>Kaydet</Button>
+              <Button disabled={updateMutation.isPending} onClick={handleSaveEdit}>
+                {updateMutation.isPending ? "Kaydediliyor..." : "Kaydet"}
+              </Button>
             </div>
           </div>
         )}

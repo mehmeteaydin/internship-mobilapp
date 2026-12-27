@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,7 @@ function renderDayStatusBadge(d: CalendarDayRecord) {
 }
 
 export function AcademicCalendarPage() {
+  const qc = useQueryClient();
   const periodsQuery = useQuery({
     queryKey: ["academic-periods"],
     queryFn: () => adminApi.listAcademicPeriods(),
@@ -59,7 +60,66 @@ export function AcademicCalendarPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const handleAddPeriod = async () => {
+  const createPeriodMutation = useMutation({
+    mutationFn: (payload: AcademicPeriodRecord) => adminApi.createAcademicPeriod(payload),
+    onSuccess: async (_, payload) => {
+      setNewPeriod(EMPTY_PERIOD);
+      setMsg(`${payload.id} akademik dönemi eklendi.`);
+      await qc.invalidateQueries({ queryKey: ["academic-periods"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const updatePeriodMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<Omit<AcademicPeriodRecord, "id">> }) =>
+      adminApi.updateAcademicPeriod(id, data),
+    onSuccess: async (_, vars) => {
+      setMsg(`${vars.id} akademik dönemi güncellendi.`);
+      setEditingPeriod(null);
+      await qc.invalidateQueries({ queryKey: ["academic-periods"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const deletePeriodMutation = useMutation({
+    mutationFn: (id: string) => adminApi.deleteAcademicPeriod(id),
+    onSuccess: async (_, id) => {
+      setMsg(`${id} dönemi silindi.`);
+      await qc.invalidateQueries({ queryKey: ["academic-periods"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const createDayMutation = useMutation({
+    mutationFn: (payload: Omit<CalendarDayRecord, "id">) => adminApi.createCalendarDay(payload),
+    onSuccess: async (_, payload) => {
+      setMsg(`${payload.date} tatil kaydı eklendi.`);
+      await qc.invalidateQueries({ queryKey: ["calendar-days"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const updateDayMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<Omit<CalendarDayRecord, "id">> }) =>
+      adminApi.updateCalendarDay(id, data),
+    onSuccess: async (_, vars) => {
+      setMsg(`${vars.data.date ?? ""} tatil kaydı güncellendi.`.trim());
+      setEditingDay(null);
+      await qc.invalidateQueries({ queryKey: ["calendar-days"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const deleteDayMutation = useMutation({
+    mutationFn: (day: CalendarDayRecord) => adminApi.deleteCalendarDay(day.id),
+    onSuccess: async (_, day) => {
+      setMsg(`${day.date} tatil kaydı silindi.`);
+      await qc.invalidateQueries({ queryKey: ["calendar-days"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const handleAddPeriod = () => {
     setErr(null);
     setMsg(null);
     const id =
@@ -68,64 +128,37 @@ export function AcademicCalendarPage() {
       setErr("Akademik yıl alanı zorunludur.");
       return;
     }
-    try {
-      await adminApi.createAcademicPeriod({ ...newPeriod, id });
-      setNewPeriod(EMPTY_PERIOD);
-      setMsg(`${id} akademik dönemi eklendi.`);
-      await periodsQuery.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
+    createPeriodMutation.mutate({ ...newPeriod, id });
   };
 
-  const handleSavePeriodEdit = async () => {
+  const handleSavePeriodEdit = () => {
     if (!editingPeriod) return;
     setErr(null);
     setMsg(null);
-    try {
-      const { id, ...rest } = editingPeriod;
-      await adminApi.updateAcademicPeriod(id, rest);
-      setMsg(`${id} akademik dönemi güncellendi.`);
-      setEditingPeriod(null);
-      await periodsQuery.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
+    const { id, ...rest } = editingPeriod;
+    updatePeriodMutation.mutate({ id, data: rest });
   };
 
-  const handleAddHoliday = async () => {
+  const handleAddHoliday = () => {
     setErr(null);
     setMsg(null);
     if (!newHoliday.date.trim() || !newHoliday.name.trim() || !newHoliday.source.trim()) {
       setErr("Tarih, tatil adı ve kaynak alanları zorunludur.");
       return;
     }
-    try {
-      await adminApi.createCalendarDay({
-        ...newHoliday,
-        name: newHoliday.name.trim(),
-        source: newHoliday.source.trim(),
-      });
-      setMsg(`${newHoliday.date} tatil kaydı eklendi.`);
-      await daysQuery.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
+    createDayMutation.mutate({
+      ...newHoliday,
+      name: newHoliday.name.trim(),
+      source: newHoliday.source.trim(),
+    });
   };
 
-  const handleSaveDayEdit = async () => {
+  const handleSaveDayEdit = () => {
     if (!editingDay) return;
     setErr(null);
     setMsg(null);
-    try {
-      const { id, ...rest } = editingDay;
-      await adminApi.updateCalendarDay(id, rest);
-      setMsg(`${editingDay.date} tatil kaydı güncellendi.`);
-      setEditingDay(null);
-      await daysQuery.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
+    const { id, ...rest } = editingDay;
+    updateDayMutation.mutate({ id, data: rest });
   };
 
   return (
@@ -221,8 +254,9 @@ export function AcademicCalendarPage() {
               />
             </div>
             <div className="md:col-span-4 flex justify-end">
-              <Button onClick={handleAddPeriod}>
-                <Plus className="h-4 w-4" /> Dönem Ekle
+              <Button disabled={createPeriodMutation.isPending} onClick={handleAddPeriod}>
+                <Plus className="h-4 w-4" />
+                {createPeriodMutation.isPending ? "Ekleniyor..." : "Dönem Ekle"}
               </Button>
             </div>
           </div>
@@ -259,16 +293,11 @@ export function AcademicCalendarPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={async () => {
+                      disabled={deletePeriodMutation.isPending}
+                      onClick={() => {
                         setErr(null);
                         setMsg(null);
-                        try {
-                          await adminApi.deleteAcademicPeriod(p.id);
-                          setMsg(`${p.id} dönemi silindi.`);
-                          await periodsQuery.refetch();
-                        } catch (e) {
-                          setErr(formatApiError(e));
-                        }
+                        deletePeriodMutation.mutate(p.id);
                       }}
                     >
                       <Trash2 className="h-4 w-4 text-red-600" />
@@ -345,8 +374,13 @@ export function AcademicCalendarPage() {
               </div>
             </div>
             <div className="flex items-end">
-              <Button className="w-full" onClick={handleAddHoliday}>
-                <Plus className="h-4 w-4" /> Tatil Ekle
+              <Button
+                className="w-full"
+                disabled={createDayMutation.isPending}
+                onClick={handleAddHoliday}
+              >
+                <Plus className="h-4 w-4" />
+                {createDayMutation.isPending ? "Ekleniyor..." : "Tatil Ekle"}
               </Button>
             </div>
           </div>
@@ -377,16 +411,11 @@ export function AcademicCalendarPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={async () => {
+                      disabled={deleteDayMutation.isPending}
+                      onClick={() => {
                         setErr(null);
                         setMsg(null);
-                        try {
-                          await adminApi.deleteCalendarDay(d.id);
-                          setMsg(`${d.date} tatil kaydı silindi.`);
-                          await daysQuery.refetch();
-                        } catch (e) {
-                          setErr(formatApiError(e));
-                        }
+                        deleteDayMutation.mutate(d);
                       }}
                     >
                       <Trash2 className="h-4 w-4 text-red-600" />
@@ -490,7 +519,9 @@ export function AcademicCalendarPage() {
               <Button variant="outline" onClick={() => setEditingPeriod(null)}>
                 İptal
               </Button>
-              <Button onClick={handleSavePeriodEdit}>Kaydet</Button>
+              <Button disabled={updatePeriodMutation.isPending} onClick={handleSavePeriodEdit}>
+                {updatePeriodMutation.isPending ? "Kaydediliyor..." : "Kaydet"}
+              </Button>
             </div>
           </div>
         )}
@@ -563,7 +594,9 @@ export function AcademicCalendarPage() {
               <Button variant="outline" onClick={() => setEditingDay(null)}>
                 İptal
               </Button>
-              <Button onClick={handleSaveDayEdit}>Kaydet</Button>
+              <Button disabled={updateDayMutation.isPending} onClick={handleSaveDayEdit}>
+                {updateDayMutation.isPending ? "Kaydediliyor..." : "Kaydet"}
+              </Button>
             </div>
           </div>
         )}

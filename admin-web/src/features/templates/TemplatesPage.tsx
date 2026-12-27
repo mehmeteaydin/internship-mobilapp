@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Download, Archive, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,7 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export function TemplatesPage() {
+  const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["document-templates"],
     queryFn: () => adminApi.listTemplates(),
@@ -51,7 +52,35 @@ export function TemplatesPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleUpload = async () => {
+  const uploadMutation = useMutation({
+    mutationFn: (fd: FormData) => adminApi.uploadTemplate(fd),
+    onSuccess: async () => {
+      setMessage("Yeni şablon sürümü doğrulandı ve yüklendi.");
+      setFile(null);
+      await qc.invalidateQueries({ queryKey: ["document-templates"] });
+    },
+    onError: (err) => setError(formatApiError(err)),
+  });
+
+  const activateMutation = useMutation({
+    mutationFn: (tpl: DocumentTemplateRecord) => adminApi.activateTemplate(tpl.id),
+    onSuccess: async (_, tpl) => {
+      setMessage(`${tpl.name} (v${tpl.version}) aktif şablon yapıldı.`);
+      await qc.invalidateQueries({ queryKey: ["document-templates"] });
+    },
+    onError: (err) => setError(formatApiError(err)),
+  });
+
+  const archiveMutation = useMutation({
+    mutationFn: (id: string) => adminApi.archiveTemplate(id),
+    onSuccess: async () => {
+      setMessage("Şablon arşivlendi.");
+      await qc.invalidateQueries({ queryKey: ["document-templates"] });
+    },
+    onError: (err) => setError(formatApiError(err)),
+  });
+
+  const handleUpload = () => {
     setError(null);
     setMessage(null);
     if (!name.trim() || !version.trim()) {
@@ -67,14 +96,7 @@ export function TemplatesPage() {
     fd.append("name", name.trim());
     fd.append("version", version.trim());
     fd.append("file", file);
-    try {
-      await adminApi.uploadTemplate(fd);
-      setMessage("Yeni şablon sürümü doğrulandı ve yüklendi.");
-      setFile(null);
-      await query.refetch();
-    } catch (err) {
-      setError(formatApiError(err));
-    }
+    uploadMutation.mutate(fd);
   };
 
   const handleDownload = async (tpl: DocumentTemplateRecord) => {
@@ -133,8 +155,9 @@ export function TemplatesPage() {
               />
             </div>
             <div className="flex items-end">
-              <Button className="w-full" onClick={handleUpload}>
-                <Upload className="h-4 w-4" /> Şablon Yükle
+              <Button className="w-full" onClick={handleUpload} disabled={uploadMutation.isPending}>
+                <Upload className="h-4 w-4" />
+                {uploadMutation.isPending ? "Yükleniyor..." : "Şablon Yükle"}
               </Button>
             </div>
           </div>
@@ -195,16 +218,11 @@ export function TemplatesPage() {
                         <>
                           <Button
                             size="sm"
-                            onClick={async () => {
+                            disabled={activateMutation.isPending || archiveMutation.isPending}
+                            onClick={() => {
                               setError(null);
                               setMessage(null);
-                              try {
-                                await adminApi.activateTemplate(tpl.id);
-                                setMessage(`${tpl.name} (v${tpl.version}) aktif şablon yapıldı.`);
-                                await query.refetch();
-                              } catch (err) {
-                                setError(formatApiError(err));
-                              }
+                              activateMutation.mutate(tpl);
                             }}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" /> Aktifleştir
@@ -212,14 +230,11 @@ export function TemplatesPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={async () => {
+                            disabled={activateMutation.isPending || archiveMutation.isPending}
+                            onClick={() => {
                               setError(null);
-                              try {
-                                await adminApi.archiveTemplate(tpl.id);
-                                await query.refetch();
-                              } catch (err) {
-                                setError(formatApiError(err));
-                              }
+                              setMessage(null);
+                              archiveMutation.mutate(tpl.id);
                             }}
                           >
                             <Archive className="h-4 w-4 text-red-600" />

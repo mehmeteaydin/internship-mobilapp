@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { Play, CheckCircle2, RotateCcw, Plus, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -41,52 +42,80 @@ export function VersionHistoryPage({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSimulate = async (id: string) => {
-    setErrorMsg(null);
-    try {
-      const res = await adminApi.simulateRuleSet(id);
-      setSimResult(res);
-    } catch (err) {
-      setErrorMsg(formatApiError(err));
-    }
-  };
+  const simulateMutation = useMutation({
+    mutationFn: (id: string) => adminApi.simulateRuleSet(id),
+    onSuccess: (res) => setSimResult(res),
+    onError: (err) => setErrorMsg(formatApiError(err)),
+  });
 
-  const handlePublish = async () => {
-    if (!publishTarget) return;
-    setErrorMsg(null);
-    try {
-      await adminApi.publishRuleSet(publishTarget.id, approvedBy);
-      setStatusMsg(`${publishTarget.version_tag} sürümü yayınlandı.`);
+  const publishMutation = useMutation({
+    mutationFn: ({ id, ref }: { id: string; ref: string }) => adminApi.publishRuleSet(id, ref),
+    onSuccess: async (_, vars) => {
+      setStatusMsg(`${publishTarget?.version_tag ?? vars.id} sürümü yayınlandı.`);
       setPublishTarget(null);
       await onRefresh();
-    } catch (err) {
-      setErrorMsg(formatApiError(err));
-    }
-  };
+    },
+    onError: (err) => setErrorMsg(formatApiError(err)),
+  });
 
-  const handleRollback = async (rs: RuleSetRecord) => {
-    setErrorMsg(null);
-    try {
-      const created = await adminApi.rollbackRuleSet(rs.id);
+  const rollbackMutation = useMutation({
+    mutationFn: (rs: RuleSetRecord) => adminApi.rollbackRuleSet(rs.id),
+    onSuccess: async (created) => {
       setStatusMsg(`Eski sürüm silinmeden yeni rollback sürümü (${created.version_tag}) yayınlandı.`);
       await onRefresh();
-    } catch (err) {
-      setErrorMsg(formatApiError(err));
-    }
+    },
+    onError: (err) => setErrorMsg(formatApiError(err)),
+  });
+
+  const deleteDraftMutation = useMutation({
+    mutationFn: (target: RuleSetRecord) => adminApi.deleteRuleDraft(target.id),
+    onSuccess: async (_, target) => {
+      setStatusMsg(`${target.version_tag} taslağı silindi.`);
+      setDeleteTarget(null);
+      await onRefresh();
+    },
+    onError: (err) => setErrorMsg(formatApiError(err)),
+  });
+
+  const createDraftMutation = useMutation({
+    mutationFn: ({ sourceId, tag }: { sourceId: string; tag: string }) =>
+      adminApi.createDraftFrom(sourceId, tag),
+    onSuccess: async (created) => {
+      setStatusMsg(`Yeni taslak oluşturuldu: ${created.version_tag}`);
+      setDraftSource(null);
+      await onRefresh();
+    },
+    onError: (err) => setErrorMsg(formatApiError(err)),
+  });
+
+  const anyPending =
+    simulateMutation.isPending ||
+    publishMutation.isPending ||
+    rollbackMutation.isPending ||
+    deleteDraftMutation.isPending ||
+    createDraftMutation.isPending;
+
+  const handleSimulate = (id: string) => {
+    setErrorMsg(null);
+    simulateMutation.mutate(id);
   };
 
-  const handleDeleteDraft = async () => {
+  const handlePublish = () => {
+    if (!publishTarget) return;
+    setErrorMsg(null);
+    publishMutation.mutate({ id: publishTarget.id, ref: approvedBy });
+  };
+
+  const handleRollback = (rs: RuleSetRecord) => {
+    setErrorMsg(null);
+    rollbackMutation.mutate(rs);
+  };
+
+  const handleDeleteDraft = () => {
     if (!deleteTarget) return;
     setErrorMsg(null);
     setStatusMsg(null);
-    try {
-      await adminApi.deleteRuleDraft(deleteTarget.id);
-      setStatusMsg(`${deleteTarget.version_tag} taslağı silindi.`);
-      setDeleteTarget(null);
-      await onRefresh();
-    } catch (err) {
-      setErrorMsg(formatApiError(err));
-    }
+    deleteDraftMutation.mutate(deleteTarget);
   };
 
   const handleOpenCreateDraft = (rs: RuleSetRecord) => {
@@ -95,7 +124,7 @@ export function VersionHistoryPage({
     setDraftTag(computeNextDraftVersionTag(ruleSets));
   };
 
-  const handleConfirmCreateDraft = async () => {
+  const handleConfirmCreateDraft = () => {
     if (!draftSource) return;
     const cleanTag = draftTag.trim();
     if (cleanTag.length < 2) {
@@ -104,14 +133,7 @@ export function VersionHistoryPage({
     }
     setErrorMsg(null);
     setStatusMsg(null);
-    try {
-      const created = await adminApi.createDraftFrom(draftSource.id, cleanTag);
-      setStatusMsg(`Yeni taslak oluşturuldu: ${created.version_tag}`);
-      setDraftSource(null);
-      await onRefresh();
-    } catch (err) {
-      setErrorMsg(formatApiError(err));
-    }
+    createDraftMutation.mutate({ sourceId: draftSource.id, tag: cleanTag });
   };
 
   return (
@@ -159,17 +181,18 @@ export function VersionHistoryPage({
                   </td>
                   <td className="py-2.5 pr-3 text-xs text-slate-600">{rs.approved_by ?? "Taslak"}</td>
                   <td className="flex justify-end gap-2 py-2.5">
-                    <Button variant="outline" size="sm" onClick={() => handleSimulate(rs.id)}>
+                    <Button variant="outline" size="sm" disabled={anyPending} onClick={() => handleSimulate(rs.id)}>
                       <Play className="h-3.5 w-3.5" /> Simulate & Diff
                     </Button>
                     {rs.status === "DRAFT" ? (
                       <>
-                        <Button size="sm" onClick={() => setPublishTarget(rs)}>
+                        <Button size="sm" disabled={anyPending} onClick={() => setPublishTarget(rs)}>
                           <CheckCircle2 className="h-3.5 w-3.5" /> Yayınla
                         </Button>
                         <Button
                           variant="ghost"
                           size="sm"
+                          disabled={anyPending}
                           onClick={() => setDeleteTarget(rs)}
                           title="Taslağı Sil"
                         >
@@ -178,11 +201,11 @@ export function VersionHistoryPage({
                       </>
                     ) : (
                       <>
-                        <Button variant="secondary" size="sm" onClick={() => handleOpenCreateDraft(rs)}>
+                        <Button variant="secondary" size="sm" disabled={anyPending} onClick={() => handleOpenCreateDraft(rs)}>
                           <Plus className="h-3.5 w-3.5" /> Taslak Türet
                         </Button>
                         {rs.status === "ARCHIVED" && (
-                          <Button variant="outline" size="sm" onClick={() => handleRollback(rs)}>
+                          <Button variant="outline" size="sm" disabled={anyPending} onClick={() => handleRollback(rs)}>
                             <RotateCcw className="h-3.5 w-3.5" /> Rollback
                           </Button>
                         )}
@@ -258,7 +281,9 @@ export function VersionHistoryPage({
             <Button variant="outline" onClick={() => setPublishTarget(null)}>
               İptal
             </Button>
-            <Button onClick={handlePublish}>Onayla ve Yayınla</Button>
+            <Button disabled={publishMutation.isPending} onClick={handlePublish}>
+              {publishMutation.isPending ? "Yayınlanıyor..." : "Onayla ve Yayınla"}
+            </Button>
           </div>
         </div>
       </Dialog>
@@ -277,7 +302,9 @@ export function VersionHistoryPage({
             <Button variant="outline" onClick={() => setDraftSource(null)}>
               İptal
             </Button>
-            <Button onClick={handleConfirmCreateDraft}>Taslağı Oluştur</Button>
+            <Button disabled={createDraftMutation.isPending} onClick={handleConfirmCreateDraft}>
+              {createDraftMutation.isPending ? "Oluşturuluyor..." : "Taslağı Oluştur"}
+            </Button>
           </div>
         </div>
       </Dialog>
@@ -295,8 +322,12 @@ export function VersionHistoryPage({
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>
               İptal
             </Button>
-            <Button variant="destructive" onClick={handleDeleteDraft}>
-              Silmeyi Onayla
+            <Button
+              variant="destructive"
+              disabled={deleteDraftMutation.isPending}
+              onClick={handleDeleteDraft}
+            >
+              {deleteDraftMutation.isPending ? "Siliniyor..." : "Silmeyi Onayla"}
             </Button>
           </div>
         </div>
