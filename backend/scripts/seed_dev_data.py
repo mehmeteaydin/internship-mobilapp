@@ -5,11 +5,11 @@ import json
 import os
 import sys
 import uuid
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -24,6 +24,11 @@ from app.modules.academic_calendar.models import AcademicPeriod, CalendarDay  # 
 from app.modules.admin_auth.bootstrap import ensure_admin_user  # noqa: E402
 from app.modules.doc_generator.models import DocumentTemplate  # noqa: E402
 from app.modules.doc_generator.service import DocumentGeneratorService  # noqa: E402
+from app.modules.rag_assistant.chunking import compute_sha256  # noqa: E402
+from app.modules.rag_assistant.embeddings import build_default_embedder  # noqa: E402
+from app.modules.rag_assistant.models import RagDocument, RagReindexJob, RagSource  # noqa: E402
+from app.modules.rag_assistant.reindex_worker import index_single_source  # noqa: E402
+from app.modules.rag_assistant.repository import RagRepository  # noqa: E402
 from app.modules.rules_engine.models import CourseAlias, RuleSet  # noqa: E402
 from app.modules.rules_engine.service import RulesEngineService  # noqa: E402
 
@@ -245,6 +250,92 @@ async def seed_dev_data(
             summary["template_activated"] = True
 
     summary["templates_activated"] = templates_activated
+
+    # 6. Official RAG Sources & Indexed Chunks (Zero-API Erciyes SSS, İlkeler, Yönerge)
+    rag_manifest_path = assets_dir / "rag_sources" / "sources_manifest.json"
+    rag_sources_added = 0
+    rag_chunks_indexed = 0
+    if rag_manifest_path.is_file():
+        rag_specs: list[dict[str, Any]] = json.loads(
+            rag_manifest_path.read_text(encoding="utf-8")
+        )
+        sources_to_index: list[RagSource] = []
+        for entry in rag_specs:
+            src_id = str(entry["source_id"]).strip()
+            src_path = root / str(entry["file_path"])
+            if not src_path.is_file():
+                continue
+
+            existing_src = (
+                await session.execute(select(RagSource).where(RagSource.id == src_id))
+            ).scalar_one_or_none()
+            if existing_src is None:
+                raw_text = src_path.read_text(encoding="utf-8")
+                published_dt = datetime.fromisoformat(
+                    str(entry["published_at"]).replace("Z", "+00:00")
+                )
+                existing_src = RagSource(
+                    id=src_id,
+                    source_title=str(entry["source_title"]).strip(),
+                    source_url=str(entry["source_url"]).strip(),
+                    source_type=str(entry["source_type"]).strip(),
+                    priority=int(entry["priority"]),
+                    published_at=published_dt,
+                    source_version=str(entry["source_version"]).strip(),
+                    content_hash=compute_sha256(raw_text),
+                    raw_content=raw_text,
+                    status="ACTIVE",
+                    uploaded_by=admin.email,
+                )
+                session.add(existing_src)
+                await session.flush()
+                rag_sources_added += 1
+
+            if existing_src.archived_at is None and existing_src.status == "ACTIVE":
+                active_chunks = int(
+                    (
+                        await session.execute(
+                            select(func.count(RagDocument.id)).where(
+                                RagDocument.source_id == existing_src.id,
+                                RagDocument.is_active.is_(True),
+                            )
+                        )
+                    ).scalar_one()
+                    or 0
+                )
+                if active_chunks == 0:
+                    sources_to_index.append(existing_src)
+
+        if sources_to_index:
+            rag_repo = RagRepository(session)
+            embedder = build_default_embedder()
+            for source in sources_to_index:
+                rag_chunks_indexed += await index_single_source(rag_repo, source, embedder)
+            now = datetime.now(timezone.utc)
+            session.add(
+                RagReindexJob(
+                    status="SUCCEEDED",
+                    requested_by=admin.email,
+                    source_scope_json={"scope": "ALL_ACTIVE"},
+                    total_items=len(sources_to_index),
+                    processed_items=len(sources_to_index),
+                    attempt_count=1,
+                    worker_id="seed-dev-data",
+                    requested_at=now,
+                    started_at=now,
+                    completed_at=now,
+                    heartbeat_at=now,
+                    result_summary={
+                        "indexed_sources": len(sources_to_index),
+                        "indexed_chunks": rag_chunks_indexed,
+                    },
+                )
+            )
+        if rag_sources_added or sources_to_index:
+            await session.commit()
+
+    summary["rag_sources_added"] = rag_sources_added
+    summary["rag_chunks_indexed"] = rag_chunks_indexed
     return summary
 
 

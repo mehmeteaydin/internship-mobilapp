@@ -17,10 +17,13 @@ import type {
 } from "./types";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "http://localhost:8000";
-const USE_MOCK = ((import.meta.env.VITE_USE_MOCK_API as string | undefined) ?? "true") !== "false";
+const RAW_USE_MOCK = (import.meta.env.VITE_USE_MOCK_API as string | undefined)?.trim().toLowerCase();
+const USE_MOCK = RAW_USE_MOCK ? RAW_USE_MOCK === "true" : Boolean(import.meta.env.DEV);
 
 let accessToken: string | null = null;
 let mockAuthenticated = false;
+let refreshPromise: Promise<boolean> | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export class ApiClientError extends Error {
   status: number;
@@ -41,19 +44,69 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+export function setUnauthorizedHandler(cb: (() => void) | null): void {
+  unauthorizedHandler = cb;
+}
+
 async function tryRefreshAccessToken(): Promise<boolean> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/auth/refresh`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-  });
-  if (!res.ok) {
-    accessToken = null;
-    return false;
+  if (refreshPromise) {
+    return refreshPromise;
   }
-  const data = (await res.json()) as { access_token: string };
-  accessToken = data.access_token;
-  return true;
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/admin/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        accessToken = null;
+        unauthorizedHandler?.();
+        return false;
+      }
+      const data = (await res.json()) as { access_token: string };
+      accessToken = data.access_token;
+      return true;
+    } catch {
+      accessToken = null;
+      unauthorizedHandler?.();
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+async function parseErrorEnvelope(
+  res: Response,
+  fallbackMessage: string
+): Promise<ApiErrorEnvelope> {
+  const fallback: ApiErrorEnvelope = {
+    code: `HTTP_${res.status}`,
+    message: res.statusText || fallbackMessage,
+  };
+  try {
+    const body = (await res.json()) as {
+      detail?: ApiErrorEnvelope | string;
+      error?: ApiErrorEnvelope;
+    } & Partial<ApiErrorEnvelope>;
+    if (body.code && body.message) {
+      return body as ApiErrorEnvelope;
+    }
+    if (body.detail && typeof body.detail === "object" && body.detail.code && body.detail.message) {
+      return body.detail;
+    }
+    if (typeof body.detail === "string" && body.detail.trim()) {
+      return { code: fallback.code, message: body.detail };
+    }
+    if (body.error && typeof body.error === "object" && body.error.code && body.error.message) {
+      return body.error;
+    }
+  } catch {
+    // ignore non-json body
+  }
+  return fallback;
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
@@ -71,7 +124,12 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     credentials: "include",
   });
 
-  if (res.status === 401 && retry && !path.includes("/admin/auth/login")) {
+  if (
+    res.status === 401 &&
+    retry &&
+    !path.includes("/admin/auth/login") &&
+    !path.includes("/admin/auth/refresh")
+  ) {
     const refreshed = await tryRefreshAccessToken();
     if (refreshed) {
       return request<T>(path, init, false);
@@ -79,20 +137,7 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   }
 
   if (!res.ok) {
-    let envelope: ApiErrorEnvelope = {
-      code: `HTTP_${res.status}`,
-      message: res.statusText || "İstek başarısız oldu",
-    };
-    try {
-      const body = (await res.json()) as { detail?: ApiErrorEnvelope } & Partial<ApiErrorEnvelope>;
-      if (body.detail && typeof body.detail === "object") {
-        envelope = body.detail;
-      } else if (body.code && body.message) {
-        envelope = body as ApiErrorEnvelope;
-      }
-    } catch {
-      // ignore non-json body
-    }
+    const envelope = await parseErrorEnvelope(res, "İstek başarısız oldu");
     throw new ApiClientError(res.status, envelope);
   }
 
@@ -460,16 +505,7 @@ export const adminApi = {
       }
     }
     if (!res.ok) {
-      let envelope: ApiErrorEnvelope = {
-        code: `HTTP_${res.status}`,
-        message: "Şablon indirilemedi.",
-      };
-      try {
-        const parsed = (await res.json()) as { error?: ApiErrorEnvelope } | ApiErrorEnvelope;
-        envelope = "error" in parsed && parsed.error ? parsed.error : (parsed as ApiErrorEnvelope);
-      } catch {
-        // non-JSON response
-      }
+      const envelope = await parseErrorEnvelope(res, "Şablon indirilemedi.");
       throw new ApiClientError(res.status, envelope);
     }
 

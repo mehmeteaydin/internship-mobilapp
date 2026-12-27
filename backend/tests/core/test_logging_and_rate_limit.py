@@ -89,6 +89,7 @@ async def test_rate_limit_middleware_returns_429_and_exempts_health(make_client)
     client, _, _ = await make_client(
         rate_limit_enabled=True,
         max_requests=2,
+        trusted_proxy_ips=["127.0.0.1"],
         clock=lambda: now[0],
         extra_routes=_add_ping,
     )
@@ -113,6 +114,73 @@ async def test_rate_limit_middleware_returns_429_and_exempts_health(make_client)
     assert body["request_id"] == "rl-req-1"
     assert body["details"]["retry_after_seconds"] == 60
 
-    # /health must remain exempt from rate limiting
+    # /health must remain exempt from rate limiting and carry security headers
     health_resp = await client.get("/health", headers=headers)
     assert health_resp.status_code == 200
+    assert health_resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert health_resp.headers["X-Frame-Options"] == "DENY"
+    assert health_resp.headers["Referrer-Policy"] == "no-referrer"
+
+
+def test_in_memory_rate_limiter_evicts_expired_buckets() -> None:
+    now = [10.0]
+    limiter = InMemoryRateLimiter(
+        max_requests=5,
+        window_seconds=60,
+        clock=lambda: now[0],
+        max_buckets=3,
+    )
+    limiter.check("ip-1")
+    limiter.check("ip-2")
+    limiter.check("ip-3")
+    assert len(limiter._buckets) == 3
+
+    now[0] = 100.0
+    limiter.check("ip-4")
+    assert list(limiter._buckets.keys()) == ["ip-4"]
+
+
+@pytest.mark.asyncio
+async def test_untrusted_client_cannot_bypass_rate_limit_with_spoofed_xff(make_client) -> None:
+    now = [200.0]
+
+    def _add_ping(app: FastAPI) -> None:
+        @app.get("/_test/ping")
+        async def _ping():
+            return {"ok": True}
+
+    client, _, _ = await make_client(
+        rate_limit_enabled=True,
+        max_requests=2,
+        trusted_proxy_ips=[],
+        clock=lambda: now[0],
+        extra_routes=_add_ping,
+    )
+
+    r1 = await client.get("/_test/ping", headers={"X-Forwarded-For": "198.51.100.1"})
+    r2 = await client.get("/_test/ping", headers={"X-Forwarded-For": "198.51.100.2"})
+    r3 = await client.get("/_test/ping", headers={"X-Forwarded-For": "198.51.100.3"})
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r3.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_login_endpoint_uses_stricter_rate_limit(make_client) -> None:
+    now = [300.0]
+    client, _, _ = await make_client(
+        rate_limit_enabled=True,
+        max_requests=60,
+        login_max_requests=2,
+        clock=lambda: now[0],
+    )
+
+    payload = {"email": "nobody@example.com", "password": "wrong-password"}
+    a1 = await client.post("/api/v1/admin/auth/login", json=payload)
+    a2 = await client.post("/api/v1/admin/auth/login", json=payload)
+    a3 = await client.post("/api/v1/admin/auth/login", json=payload)
+    assert a1.status_code == 401
+    assert a2.status_code == 401
+    assert a3.status_code == 429
+    assert a3.json()["code"] == "RATE_LIMIT_EXCEEDED"
+    assert a3.headers["Retry-After"] == "60"

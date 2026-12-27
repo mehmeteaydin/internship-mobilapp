@@ -20,7 +20,7 @@ EXPECTED_TABLES=(
   calendar_days
   document_templates
   rag_sources
-  rag_chunks
+  rag_documents
   rag_reindex_jobs
 )
 

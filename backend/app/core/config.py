@@ -4,7 +4,7 @@ import json
 from functools import lru_cache
 from typing import Annotated, Any
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     rate_limit_enabled: bool = True
     rate_limit_requests_per_minute: int = 60
+    login_rate_limit_requests_per_minute: int = 10
+    trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
     max_upload_bytes: int = 5_242_880
     tmpfs_dir: str = "/tmp/staj_docs"
     templates_storage_dir: str = "storage/templates"
@@ -50,10 +52,12 @@ class Settings(BaseSettings):
     rag_llm_api_url: str = ""
     rag_llm_api_key: str = ""
     rag_llm_model: str = "gpt-4o-mini"
+    rag_embedded_worker_enabled: bool = True
+    rag_embedded_worker_poll_seconds: float = 2.0
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "trusted_proxy_ips", mode="before")
     @classmethod
-    def _parse_cors_origins(cls, value: Any) -> list[str]:
+    def _parse_str_list(cls, value: Any) -> list[str]:
         if value is None:
             return []
         if isinstance(value, list):
@@ -67,7 +71,7 @@ class Settings(BaseSettings):
                 if isinstance(parsed, list):
                     return [str(item).strip() for item in parsed if str(item).strip()]
             return [item.strip() for item in stripped.split(",") if item.strip()]
-        raise ValueError("cors_origins must be a list or comma-separated string")
+        raise ValueError("value must be a list or comma-separated string")
 
     @property
     def hmac_keys(self) -> dict[str, str]:
@@ -75,6 +79,47 @@ class Settings(BaseSettings):
         if not isinstance(parsed, dict):
             raise ValueError("HMAC_KEYS_JSON must decode to an object mapping kid -> secret")
         return {str(k): str(v) for k, v in parsed.items()}
+
+    @model_validator(mode="after")
+    def _validate_production_security(self) -> Settings:
+        if self.app_env.strip().lower() != "production":
+            return self
+
+        errors: list[str] = []
+
+        jwt_secret = self.admin_jwt_secret.strip()
+        if "change_me" in jwt_secret.lower():
+            errors.append("ADMIN_JWT_SECRET cannot contain default 'change_me' placeholder in production")
+        if len(jwt_secret.encode("utf-8")) < 32:
+            errors.append("ADMIN_JWT_SECRET must be at least 32 bytes in production")
+
+        try:
+            keys = self.hmac_keys
+        except (ValueError, json.JSONDecodeError) as exc:
+            errors.append(f"HMAC_KEYS_JSON is invalid in production: {exc}")
+            keys = {}
+
+        if not keys:
+            errors.append("HMAC_KEYS_JSON must define at least one key in production")
+        else:
+            if self.hmac_active_kid not in keys:
+                errors.append(f"HMAC_ACTIVE_KID '{self.hmac_active_kid}' is not present in HMAC_KEYS_JSON")
+            for kid, secret in keys.items():
+                if "change_me" in secret.lower():
+                    errors.append(f"HMAC key '{kid}' cannot contain default 'change_me' placeholder in production")
+                if len(secret.encode("utf-8")) < 32:
+                    errors.append(f"HMAC key '{kid}' must be at least 32 bytes in production")
+
+        if not self.admin_refresh_cookie_secure:
+            errors.append("ADMIN_REFRESH_COOKIE_SECURE must be true in production")
+
+        if any(origin.strip() == "*" for origin in self.cors_origins):
+            errors.append("CORS_ORIGINS cannot contain wildcard '*' in production")
+
+        if errors:
+            raise ValueError("Production configuration invalid: " + "; ".join(errors))
+
+        return self
 
 
 @lru_cache

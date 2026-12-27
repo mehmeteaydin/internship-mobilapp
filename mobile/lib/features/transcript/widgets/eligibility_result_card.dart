@@ -20,8 +20,21 @@ class EligibilityResultCard extends StatelessWidget {
   final VoidCallback onGoToDocuments;
   final VoidCallback onReEvaluate;
 
+  bool get _canGenerateDocument {
+    final token = result.documentAuthorizationToken;
+    return result.documentAuthorized &&
+        result.overallStatus == EligibilityStatus.eligible &&
+        !result.studentDeclared &&
+        token != null &&
+        token.trim().isNotEmpty;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final expirySeconds = result.documentTokenExpiresInSeconds;
+    final expiryMinutes =
+        expirySeconds != null ? (expirySeconds / 60).round() : 10;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -62,12 +75,12 @@ class EligibilityResultCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: result.documentAuthorized
+                  color: _canGenerateDocument
                       ? ErciyesColors.eligibleBg
                       : ErciyesColors.surfaceSoft,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                    color: result.documentAuthorized
+                    color: _canGenerateDocument
                         ? ErciyesColors.eligibleFg.withAlpha(65)
                         : ErciyesColors.border,
                   ),
@@ -75,10 +88,10 @@ class EligibilityResultCard extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      result.documentAuthorized
+                      _canGenerateDocument
                           ? Icons.verified_user_rounded
                           : Icons.lock_outline_rounded,
-                      color: result.documentAuthorized
+                      color: _canGenerateDocument
                           ? ErciyesColors.eligibleFg
                           : ErciyesColors.inkMuted,
                     ),
@@ -88,23 +101,23 @@ class EligibilityResultCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            result.documentAuthorized
+                            _canGenerateDocument
                                 ? 'Belge Üretimi Yetkilendirildi (HS256 HMAC)'
                                 : 'Otomatik Belge Üretimi Kapalı',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: result.documentAuthorized
+                              color: _canGenerateDocument
                                   ? ErciyesColors.eligibleFg
                                   : ErciyesColors.inkPrimary,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            result.documentAuthorized
-                                ? '10 dakikalık (600 sn) yetkilendirme jetonu aktif. Belge Üretici ekranına geçebilirsiniz.'
+                            _canGenerateDocument
+                                ? '$expiryMinutes dakikalık (${expirySeconds ?? 600} sn) yetkilendirme jetonu RAM üzerinde aktif. Belge Üretici ekranına geçebilirsiniz.'
                                 : (result.commissionGuidance ??
-                                    'Yalnızca doğrulanmış ELIGIBLE dönemler için belge jetonu verilir.'),
+                                    'Yalnızca doğrulanmış ELIGIBLE dönemler için belge jetonu verilir. Koşullu, inceleme gerektiren veya beyana dayalı sonuçlar için Bölüm Staj Komisyonuna başvurun.'),
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
@@ -116,6 +129,42 @@ class EligibilityResultCard extends StatelessWidget {
             ],
           ),
         ),
+        if (result.assumptions.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Değerlendirme Varsayımları',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                for (final assumption in result.assumptions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.hourglass_top_rounded,
+                          size: 16,
+                          color: ErciyesColors.infoFg,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            assumption,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         if (result.warnings.isNotEmpty) ...[
           const SizedBox(height: 12),
           SectionCard(
@@ -180,7 +229,7 @@ class EligibilityResultCard extends StatelessWidget {
               child: ErciyesButton(
                 label: 'Belge Oluştur',
                 icon: Icons.description_outlined,
-                onPressed: result.documentAuthorized ? onGoToDocuments : null,
+                onPressed: _canGenerateDocument ? onGoToDocuments : null,
               ),
             ),
           ],

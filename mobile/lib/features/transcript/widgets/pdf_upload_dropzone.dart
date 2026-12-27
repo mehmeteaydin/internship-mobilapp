@@ -1,38 +1,76 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
-import 'package:staj_yardimcisi/core/models/internship_models.dart';
+import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
-/// Zero-Retention transkript PDF yükleme ve örnek profil seçici.
+/// Gerçek dijital transkript PDF seçici ve Zero-Retention yükleme kartı.
 class PdfUploadDropzone extends StatefulWidget {
   const PdfUploadDropzone({
     super.key,
-    required this.onAnalyzeSample,
+    required this.isAnalyzing,
+    required this.errorMessage,
+    required this.onPickPdf,
   });
 
-  final ValueChanged<TranscriptSampleProfile> onAnalyzeSample;
+  final bool isAnalyzing;
+  final String? errorMessage;
+  final Future<void> Function(Uint8List bytes, String filename) onPickPdf;
 
   @override
   State<PdfUploadDropzone> createState() => _PdfUploadDropzoneState();
 }
 
 class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
-  String? _analyzingId;
+  String? _localError;
 
-  Future<void> _runSimulatedAnalysis(TranscriptSampleProfile sample) async {
-    setState(() => _analyzingId = sample.id);
-    await Future<void>.delayed(const Duration(milliseconds: 520));
-    if (!mounted) return;
-    setState(() => _analyzingId = null);
-    widget.onAnalyzeSample(sample);
+  Future<void> _selectAndAnalyzePdf() async {
+    if (widget.isAnalyzing) return;
+    setState(() => _localError = null);
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) {
+        return;
+      }
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        setState(() {
+          _localError =
+              'Seçilen PDF dosyası okunamadı. Lütfen cihazınızdan geçerli bir PDF seçin.';
+        });
+        return;
+      }
+      if (bytes.length > InternshipFlowController.maxTranscriptBytes) {
+        setState(() {
+          _localError = 'PDF dosyası en fazla 5 MB olabilir.';
+        });
+        return;
+      }
+      final filename =
+          file.name.trim().isEmpty ? 'transkript.pdf' : file.name.trim();
+      await widget.onPickPdf(bytes, filename);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _localError =
+            'Dosya seçici açılamadı. Lütfen uygulama izinlerini kontrol edip tekrar deneyin.';
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    const samples = ErciyesMockData.transcriptSamples;
+    final displayError = _localError ?? widget.errorMessage;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -75,14 +113,14 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
               ),
               const SizedBox(height: 16),
               TactileScale(
-                onTap: () => _runSimulatedAnalysis(samples.first),
+                onTap: widget.isAnalyzing ? null : _selectAndAnalyzePdf,
                 borderRadius: BorderRadius.circular(16),
                 child: AnimatedContainer(
                   duration: ErciyesMotion.normal,
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 18,
-                    vertical: 22,
+                    vertical: 24,
                   ),
                   decoration: BoxDecoration(
                     color: ErciyesColors.surfaceSoft,
@@ -94,16 +132,26 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
                   ),
                   child: Column(
                     children: [
-                      const Icon(
-                        Icons.cloud_upload_outlined,
-                        size: 36,
-                        color: ErciyesColors.crestBlue,
-                      ),
+                      if (widget.isAnalyzing)
+                        const SizedBox(
+                          width: 34,
+                          height: 34,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: ErciyesColors.crestBlue,
+                          ),
+                        )
+                      else
+                        const Icon(
+                          Icons.cloud_upload_outlined,
+                          size: 36,
+                          color: ErciyesColors.crestBlue,
+                        ),
                       const SizedBox(height: 10),
                       Text(
-                        _analyzingId != null
+                        widget.isAnalyzing
                             ? 'RAM üzerinde ayrıştırılıyor...'
-                            : 'Dijital PDF Seç veya Örnekle Test Et',
+                            : 'Dijital Transkript PDF Seç',
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 4),
@@ -116,6 +164,49 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
                   ),
                 ),
               ),
+              const SizedBox(height: 14),
+              ErciyesButton(
+                label: widget.isAnalyzing
+                    ? 'Transkript Analiz Ediliyor...'
+                    : 'Cihazdan PDF Seç',
+                icon: Icons.upload_file_rounded,
+                isLoading: widget.isAnalyzing,
+                onPressed: widget.isAnalyzing ? null : _selectAndAnalyzePdf,
+              ),
+              if (displayError != null && displayError.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: ErciyesColors.notEligibleBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: ErciyesColors.notEligibleFg.withAlpha(70),
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        size: 18,
+                        color: ErciyesColors.notEligibleFg,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          displayError,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                            color: ErciyesColors.notEligibleFg,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -136,7 +227,7 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Zero-Retention: PDF belgeniz diske veya veritabanına yazılmaz; yalnızca geçici bellekte okunur.',
+                        'Zero-Retention: PDF belgeniz ve yetkilendirme jetonlarınız diske veya veritabanına yazılmaz; yalnızca geçici bellekte (RAM) tutulur.',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -150,99 +241,7 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
-        SectionCard(
-          title: 'Hızlı Örnek Transkript Profilleri',
-          child: Column(
-            children: [
-              for (var i = 0; i < samples.length; i++) ...[
-                _SampleProfileTile(
-                  sample: samples[i],
-                  isLoading: _analyzingId == samples[i].id,
-                  onTap: _analyzingId == null
-                      ? () => _runSimulatedAnalysis(samples[i])
-                      : null,
-                ),
-                if (i < samples.length - 1) const SizedBox(height: 10),
-              ],
-            ],
-          ),
-        ),
       ],
-    );
-  }
-}
-
-class _SampleProfileTile extends StatelessWidget {
-  const _SampleProfileTile({
-    required this.sample,
-    required this.isLoading,
-    this.onTap,
-  });
-
-  final TranscriptSampleProfile sample;
-  final bool isLoading;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TactileScale(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: ErciyesColors.surfaceSoft,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: ErciyesColors.border),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: ErciyesColors.infoBg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: isLoading
-                  ? const Padding(
-                      padding: EdgeInsets.all(9),
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: ErciyesColors.navyDeep,
-                      ),
-                    )
-                  : const Icon(
-                      Icons.description_outlined,
-                      size: 20,
-                      color: ErciyesColors.navyDeep,
-                    ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    sample.label,
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${sample.subtitle} · ${sample.fileSizeKb} KB',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const Icon(
-              Icons.chevron_right_rounded,
-              color: ErciyesColors.inkMuted,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -23,6 +23,14 @@ class StatusBadge extends StatelessWidget {
           icon: Icons.check_circle_rounded,
           compact: compact,
         );
+      case EligibilityStatus.conditionalEligible:
+        return StatusBadge(
+          label: 'KOŞULLU UYGUN',
+          foreground: ErciyesColors.infoFg,
+          background: ErciyesColors.infoBg,
+          icon: Icons.hourglass_top_rounded,
+          compact: compact,
+        );
       case EligibilityStatus.reviewRequired:
         return StatusBadge(
           label: 'KOMİSYON İNCELEMESİ',

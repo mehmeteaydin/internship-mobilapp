@@ -9,8 +9,8 @@ import { formatApiError, useAuth } from "./AuthContext";
 
 export function LoginPage() {
   const { login } = useAuth();
-  const [email, setEmail] = useState("komisyon.admin@univ.edu.tr");
-  const [password, setPassword] = useState("admin1234");
+  const [email, setEmail] = useState(() => (adminApi.isMockMode ? "komisyon.admin@univ.edu.tr" : ""));
+  const [password, setPassword] = useState(() => (adminApi.isMockMode ? "admin1234" : ""));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -54,6 +54,7 @@ export function LoginPage() {
                 id="email"
                 type="email"
                 required
+                placeholder="komisyon.admin@erciyes.edu.tr"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
@@ -64,6 +65,7 @@ export function LoginPage() {
                 id="password"
                 type="password"
                 required
+                placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />

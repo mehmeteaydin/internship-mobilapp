@@ -18,8 +18,19 @@ Erciyes Üniversitesi Mühendislik Fakültesi Staj Uygulama İlkeleri (`v3.1.0`)
 ## Çalıştırma
 ```bash
 cd mobile
-flutter create . --platforms=android,ios
+flutter create . --platforms=android,ios --org edu.erciyes
 flutter pub get
 flutter test
-flutter run
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
 ```
+
+## Android Yapılandırma ve Release Notları (`M-04`)
+`mobile/android/` klasörü henüz git'e eklenmediğinden Flutter SDK kurulu ortamda oluşturulduktan sonra şu adımlar uygulanmalıdır:
+1. Ana `android/app/src/main/AndroidManifest.xml` içine internet iznini ekleyin (release APK için zorunludur):
+   ```xml
+   <uses-permission android:name="android.permission.INTERNET"/>
+   ```
+2. Yerel HTTP geliştirme sunucusu için yalnızca **debug** profilinde `android/app/src/debug/res/xml/network_security_config.xml` (veya `android:usesCleartextTraffic="true"`) kullanın; release derlemelerinde HTTPS zorunluluğunu koruyun.
+3. `android/app/build.gradle.kts` içindeki `applicationId` değerini `edu.erciyes.staj_yardimcisi` olarak ayarlayın.
+4. Release imzalama anahtarlarını (`*.jks`, `*.keystore`, `key.properties`) ve `android/local.properties`, `android/.gradle/` çıktılarını **asla** commit etmeyin (`.gitignore` tarafından hariç tutulur).
+5. Varsayılan `API_BASE_URL` platforma duyarlıdır: Android emülatörde `http://10.0.2.2:8000`, diğer platformlarda `http://localhost:8000`; üretimde `--dart-define=API_BASE_URL=https://...` ile ezilir.

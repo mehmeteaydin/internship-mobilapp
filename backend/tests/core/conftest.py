@@ -43,6 +43,8 @@ def build_test_app(
     *,
     rate_limit_enabled: bool = False,
     max_requests: int = 60,
+    login_max_requests: int = 10,
+    trusted_proxy_ips: list[str] | None = None,
     clock: Callable[[], float] | None = None,
     cors_origins: list[str] | None = None,
 ) -> tuple[FastAPI, InMemoryRateLimiter]:
@@ -50,10 +52,13 @@ def build_test_app(
         database_url="sqlite+aiosqlite:///:memory:",
         rate_limit_enabled=rate_limit_enabled,
         rate_limit_requests_per_minute=max_requests,
+        login_rate_limit_requests_per_minute=login_max_requests,
+        trusted_proxy_ips=trusted_proxy_ips or [],
         cors_origins=cors_origins or ["http://localhost:5173", "http://127.0.0.1:5173"],
     )
     limiter = InMemoryRateLimiter(max_requests=max_requests, window_seconds=60, clock=clock)
-    app = create_app(settings, rate_limiter=limiter)
+    login_limiter = InMemoryRateLimiter(max_requests=login_max_requests, window_seconds=60, clock=clock)
+    app = create_app(settings, rate_limiter=limiter, login_rate_limiter=login_limiter)
 
     async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
         async with session_factory() as session:
@@ -73,6 +78,8 @@ async def make_client(core_db_env):
         *,
         rate_limit_enabled: bool = False,
         max_requests: int = 60,
+        login_max_requests: int = 10,
+        trusted_proxy_ips: list[str] | None = None,
         clock: Callable[[], float] | None = None,
         raise_app_exceptions: bool = True,
         cors_origins: list[str] | None = None,
@@ -82,6 +89,8 @@ async def make_client(core_db_env):
             session_factory,
             rate_limit_enabled=rate_limit_enabled,
             max_requests=max_requests,
+            login_max_requests=login_max_requests,
+            trusted_proxy_ips=trusted_proxy_ips,
             clock=clock,
             cors_origins=cors_origins,
         )
