@@ -4,7 +4,7 @@ import hashlib
 import math
 import os
 import re
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
@@ -184,6 +184,8 @@ class LocalFastEmbedProvider:
     def __init__(self, model_name: str = "intfloat/multilingual-e5-small") -> None:
         from fastembed import TextEmbedding  # type: ignore[import-not-found]
 
+        self.model_name = model_name
+        self.dimensions = EMBEDDING_DIMENSIONS
         self._model = TextEmbedding(model_name=model_name)
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
@@ -244,6 +246,32 @@ def build_default_embedder() -> EmbeddingProvider:
         return HttpZeroRetentionEmbedder(api_url=api_url, api_key=api_key)
 
     return DeterministicSemanticEmbedder()
+
+
+def describe_embedder(embedder: EmbeddingProvider) -> dict[str, Any]:
+    """Return backend/model/dimension metadata and fingerprint for reindex drift checks."""
+    if isinstance(embedder, DeterministicSemanticEmbedder):
+        backend = "deterministic"
+        model = "turkish-stem-synonym-blake2b-v1"
+        dimensions = int(embedder.dimensions)
+    elif isinstance(embedder, LocalFastEmbedProvider):
+        backend = "fastembed"
+        model = str(getattr(embedder, "model_name", "intfloat/multilingual-e5-small"))
+        dimensions = int(getattr(embedder, "dimensions", EMBEDDING_DIMENSIONS))
+    elif isinstance(embedder, HttpZeroRetentionEmbedder):
+        backend = "http"
+        model = str(embedder.model)
+        dimensions = int(embedder.dimensions)
+    else:
+        backend = embedder.__class__.__name__.lower()
+        model = str(getattr(embedder, "model_name", getattr(embedder, "model", "custom")))
+        dimensions = int(getattr(embedder, "dimensions", EMBEDDING_DIMENSIONS))
+    return {
+        "backend": backend,
+        "model": model,
+        "dimensions": dimensions,
+        "fingerprint": f"{backend}:{model}:{dimensions}",
+    }
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
