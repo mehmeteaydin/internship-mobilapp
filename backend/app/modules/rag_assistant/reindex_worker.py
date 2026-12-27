@@ -16,7 +16,11 @@ from app.core.config import get_settings
 from app.core.database import create_async_engine_for_url
 from app.core.logging import configure_logging
 from app.modules.rag_assistant.chunking import chunk_source_markdown
-from app.modules.rag_assistant.embeddings import EmbeddingProvider, build_default_embedder
+from app.modules.rag_assistant.embeddings import (
+    EmbeddingProvider,
+    build_default_embedder,
+    describe_embedder,
+)
 from app.modules.rag_assistant.guardrails import sanitize_error_summary
 from app.modules.rag_assistant.models import RagDocument, RagReindexJob, RagSource
 from app.modules.rag_assistant.repository import RagRepository
@@ -207,6 +211,7 @@ class RagReindexWorker:
                 job.result_summary = {
                     "indexed_sources": len(sources),
                     "indexed_chunks": total_chunks,
+                    "embedder": describe_embedder(self.embedder),
                 }
                 await session.commit()
                 await session.refresh(job)

@@ -3,10 +3,35 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import bindparam, cast, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.rag_assistant.models import RagDocument, RagReindexJob, RagSource
+from app.modules.rag_assistant.models import RagDocument, RagReindexJob, RagSource, _PgVectorType
+
+
+def _format_pgvector_literal(vec: list[float]) -> str:
+    return "[" + ",".join(f"{float(v):.8f}" for v in vec) + "]"
+
+
+def build_pgvector_search_stmt(query_embedding: list[float], *, limit: int = 32) -> Any:
+    """Build PostgreSQL pgvector cosine distance (<=>) top-K query using HNSW index."""
+    vec_literal = _format_pgvector_literal(query_embedding)
+    query_vec_param = cast(
+        bindparam("query_vec", value=vec_literal),
+        _PgVectorType(len(query_embedding)),
+    )
+    distance = RagDocument.embedding.op("<=>")(query_vec_param).label("cosine_distance")
+    return (
+        select(RagDocument, distance)
+        .join(RagSource, RagDocument.source_id == RagSource.id)
+        .where(
+            RagDocument.is_active.is_(True),
+            RagDocument.embedding.is_not(None),
+            RagSource.archived_at.is_(None),
+        )
+        .order_by(distance.asc(), RagDocument.priority.asc(), RagDocument.id.asc())
+        .limit(limit)
+    )
 
 
 class RagRepository:
@@ -61,6 +86,16 @@ class RagRepository:
         await self.session.flush()
         return job
 
+    async def get_latest_succeeded_job(self) -> RagReindexJob | None:
+        stmt = (
+            select(RagReindexJob)
+            .where(RagReindexJob.status == "SUCCEEDED")
+            .order_by(RagReindexJob.completed_at.desc(), RagReindexJob.requested_at.desc())
+            .limit(1)
+        )
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
+
     async def list_active_documents(self) -> list[RagDocument]:
         stmt = (
             select(RagDocument)
@@ -70,6 +105,24 @@ class RagRepository:
         )
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def search_active_documents_by_vector(
+        self,
+        query_embedding: list[float],
+        *,
+        limit: int = 32,
+    ) -> list[tuple[RagDocument, float | None]]:
+        """Use pgvector <=> top-K on PostgreSQL; fall back to loading active docs on SQLite."""
+        bind = self.session.get_bind()
+        if bind is not None and bind.dialect.name == "postgresql" and query_embedding:
+            stmt = build_pgvector_search_stmt(query_embedding, limit=limit)
+            rows = (await self.session.execute(stmt)).all()
+            return [
+                (doc, max(-1.0, min(1.0, 1.0 - float(dist))))
+                for doc, dist in rows
+            ]
+        docs = await self.list_active_documents()
+        return [(doc, None) for doc in docs]
 
     async def list_active_sources_for_scope(self, source_scope_json: dict[str, Any]) -> list[RagSource]:
         stmt = select(RagSource).where(RagSource.archived_at.is_(None), RagSource.status == "ACTIVE")
