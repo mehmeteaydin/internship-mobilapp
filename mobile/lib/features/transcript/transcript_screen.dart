@@ -29,7 +29,7 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
     super.initState();
     if (widget.controller.eligibilityResult != null) {
       _activeStep = 2;
-    } else if (widget.controller.parsedSnapshot != null) {
+    } else if (widget.controller.hasTranscriptSession) {
       _activeStep = 1;
     }
   }
@@ -42,7 +42,7 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controller;
-    final hasParsed = c.parsedSnapshot != null && c.selectedSample != null;
+    final hasParsed = c.hasTranscriptSession;
     final hasResult = c.eligibilityResult != null;
 
     return ListView(
@@ -76,21 +76,26 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
   }
 
   Widget _buildStepBody(BuildContext context, InternshipFlowController c) {
-    if (_activeStep == 1 && c.parsedSnapshot != null && c.selectedSample != null) {
+    if (_activeStep == 1 && c.hasTranscriptSession && c.parsedSnapshot != null) {
       return KeyedSubtree(
         key: const ValueKey('step-confirm'),
         child: SnapshotConfirmationCard(
-          fileName: c.selectedSample!.fileName,
-          sourceFormat: c.selectedSample!.sourceFormat,
+          fileName: c.uploadedFileName ?? 'transkript.pdf',
+          sourceFormat: c.sourceFormat,
           parsed: c.parsedSnapshot!,
           confirmed: c.confirmedSnapshot ?? c.parsedSnapshot!,
+          lowConfidenceFields: c.lowConfidenceFields,
+          warnings: c.transcriptWarnings,
+          isEvaluating: c.isEvaluatingEligibility,
+          errorMessage: c.transcriptErrorMessage,
           studentConfirmed: c.studentConfirmed,
           assumeInProgressPassed: c.assumeInProgressPassed,
           onUpdateSnapshot: c.updateConfirmedSnapshot,
           onToggleStudentConfirmed: c.setStudentConfirmed,
           onToggleAssumeInProgress: c.setAssumeInProgressPassed,
-          onEvaluate: () {
-            c.evaluateCurrentEligibility();
+          onEvaluate: () async {
+            final result = await c.evaluateCurrentEligibility();
+            if (!mounted || result == null) return;
             _goToStep(2);
           },
           onReset: () {
@@ -116,8 +121,14 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
     return KeyedSubtree(
       key: const ValueKey('step-upload'),
       child: PdfUploadDropzone(
-        onAnalyzeSample: (sample) {
-          c.loadTranscriptSample(sample);
+        isAnalyzing: c.isAnalyzingTranscript,
+        errorMessage: c.transcriptErrorMessage,
+        onPickPdf: (bytes, filename) async {
+          final ok = await c.analyzeTranscriptPdf(
+            bytes: bytes,
+            filename: filename,
+          );
+          if (!mounted || !ok) return;
           _goToStep(1);
         },
       ),

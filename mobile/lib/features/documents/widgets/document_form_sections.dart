@@ -106,71 +106,32 @@ class DocumentFormSections extends StatelessWidget {
   bool get _isControlForm =>
       selectedTemplate.templateKey == 'erciyes_control_form';
 
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (_isControlForm) ..._buildControlFormSections(context),
-        if (!_isControlForm) ..._buildMandatoryFormSections(context),
-        const SizedBox(height: 14),
-        SectionCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Çıktı Dosya Biçimi',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              const SizedBox(height: 8),
-              if (selectedTemplate.supportsPdfOverlay)
-                Container(
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: ErciyesColors.infoBg,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(
-                        Icons.picture_as_pdf_rounded,
-                        size: 18,
-                        color: ErciyesColors.crestBlue,
-                      ),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Erciyes Kontrol Formu doğrudan orijinal PDF şablonu üzerine (PDF Overlay) üretilir.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: ErciyesColors.crestBlue,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                SmoothSegmentedControl(
-                  options: const ['PDF (tmpfs · Tavsiye)', 'DOCX (Düzenlenebilir)'],
-                  selectedIndex: outputFormatIndex,
-                  onChanged: onChangeOutputFormat,
-                ),
-              const SizedBox(height: 14),
-              ErciyesButton(
-                label: isAuthorized
-                    ? 'Resmî Belgeyi Hazırla'
-                    : 'Önce Transkript Onayı Gerekli',
-                icon: Icons.file_download_outlined,
-                isLoading: isGenerating,
-                onPressed: isAuthorized ? onGenerate : null,
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
+  String? _validateMinLen(String? value, String label, int minLen) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) return '$label zorunludur.';
+    if (trimmed.length < minLen) {
+      return '$label en az $minLen karakter olmalıdır.';
+    }
+    return null;
+  }
+
+  String? _validateEmail(String? value, String label) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) return '$label zorunludur.';
+    if (!trimmed.contains('@') || !trimmed.contains('.')) {
+      return 'Geçerli bir $label adresi girin.';
+    }
+    return null;
+  }
+
+  String? _validatePhone(String? value, String label) {
+    final trimmed = (value ?? '').trim();
+    if (trimmed.isEmpty) return '$label zorunludur.';
+    final digits = trimmed.replaceAll(RegExp(r'\D'), '');
+    if (digits.length < 5) {
+      return 'Geçerli bir $label girin.';
+    }
+    return null;
   }
 
   List<Widget> _buildMandatoryFormSections(BuildContext context) {
@@ -182,24 +143,37 @@ class DocumentFormSections extends StatelessWidget {
         initiallyExpanded: true,
         child: Column(
           children: [
-            TextField(
+            TextFormField(
               controller: studentNameController,
-              decoration: const InputDecoration(labelText: 'Ad Soyad *'),
+              decoration: const InputDecoration(
+                labelText: 'Ad Soyad *',
+                hintText: 'Örn: Adınız Soyadınız',
+              ),
+              validator: (v) => _validateMinLen(v, 'Ad Soyad', 2),
             ),
             const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: studentNoController,
-                    decoration: const InputDecoration(labelText: 'Öğrenci No *'),
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Öğrenci No *',
+                      hintText: 'Örn: 1030510000',
+                    ),
+                    validator: (v) => _validateMinLen(v, 'Öğrenci No', 3),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: academicYearController,
-                    decoration: const InputDecoration(labelText: 'Akademik Yıl *'),
+                    decoration: const InputDecoration(
+                      labelText: 'Akademik Yıl *',
+                      hintText: '2026-2027',
+                    ),
+                    validator: (v) => _validateMinLen(v, 'Akademik Yıl', 4),
                   ),
                 ),
               ],
@@ -208,25 +182,39 @@ class DocumentFormSections extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: phoneController,
-                    decoration: const InputDecoration(labelText: 'Telefon *'),
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Telefon *',
+                      hintText: '05XX XXX XX XX',
+                    ),
+                    validator: (v) => _validatePhone(v, 'telefon'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: emailController,
-                    decoration: const InputDecoration(labelText: 'E-posta *'),
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'E-posta *',
+                      hintText: 'ornek@erciyes.edu.tr',
+                    ),
+                    validator: (v) => _validateEmail(v, 'e-posta'),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            TextField(
+            TextFormField(
               controller: studentAddressController,
               maxLines: 2,
-              decoration: const InputDecoration(labelText: 'Öğrenci İkamet Adresi *'),
+              decoration: const InputDecoration(
+                labelText: 'Öğrenci İkamet Adresi *',
+                hintText: 'İlçe / İl',
+              ),
+              validator: (v) => _validateMinLen(v, 'Adres', 3),
             ),
           ],
         ),
@@ -262,53 +250,83 @@ class DocumentFormSections extends StatelessWidget {
         icon: Icons.business_outlined,
         child: Column(
           children: [
-            TextField(
+            TextFormField(
               controller: companyNameController,
-              decoration: const InputDecoration(labelText: 'Kurum / Firma Adı *'),
+              decoration: const InputDecoration(
+                labelText: 'Kurum / Firma Adı *',
+                hintText: 'Kurum unvanı',
+              ),
+              validator: (v) => _validateMinLen(v, 'Kurum adı', 2),
             ),
             const SizedBox(height: 10),
-            TextField(
+            TextFormField(
               controller: companyActivityAreaController,
-              decoration: const InputDecoration(labelText: 'Faaliyet Alanı *'),
+              decoration: const InputDecoration(
+                labelText: 'Faaliyet Alanı *',
+                hintText: 'Örn: Yazılım Geliştirme',
+              ),
+              validator: (v) => _validateMinLen(v, 'Faaliyet alanı', 2),
             ),
             const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: companyPhoneController,
-                    decoration: const InputDecoration(labelText: 'Kurum Telefonu *'),
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Kurum Telefonu *',
+                      hintText: '0XXX XXX XX XX',
+                    ),
+                    validator: (v) => _validatePhone(v, 'kurum telefonu'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: companyEmailController,
-                    decoration: const InputDecoration(labelText: 'Kurum E-posta *'),
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Kurum E-posta *',
+                      hintText: 'info@kurum.com.tr',
+                    ),
+                    validator: (v) => _validateEmail(v, 'kurum e-posta'),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            TextField(
+            TextFormField(
               controller: companyAddressController,
               maxLines: 2,
-              decoration: const InputDecoration(labelText: 'İşyeri Adresi *'),
+              decoration: const InputDecoration(
+                labelText: 'İşyeri Adresi *',
+                hintText: 'Açık işyeri adresi',
+              ),
+              validator: (v) => _validateMinLen(v, 'İşyeri adresi', 3),
             ),
             const Divider(height: 22),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: supervisorNameController,
-                    decoration: const InputDecoration(labelText: 'Danışman Mühendis *'),
+                    decoration: const InputDecoration(
+                      labelText: 'Danışman Mühendis *',
+                      hintText: 'Ad Soyad',
+                    ),
+                    validator: (v) => _validateMinLen(v, 'Danışman adı', 2),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: supervisorTitleController,
-                    decoration: const InputDecoration(labelText: 'Unvan *'),
+                    decoration: const InputDecoration(
+                      labelText: 'Unvan *',
+                      hintText: 'Örn: Yazılım Mühendisi',
+                    ),
+                    validator: (v) => _validateMinLen(v, 'Unvan', 2),
                   ),
                 ),
               ],
@@ -317,16 +335,26 @@ class DocumentFormSections extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: supervisorPhoneController,
-                    decoration: const InputDecoration(labelText: 'Yetkili Telefon *'),
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(
+                      labelText: 'Yetkili Telefon *',
+                      hintText: '05XX XXX XX XX',
+                    ),
+                    validator: (v) => _validatePhone(v, 'yetkili telefonu'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: supervisorEmailController,
-                    decoration: const InputDecoration(labelText: 'Yetkili E-posta *'),
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Yetkili E-posta *',
+                      hintText: 'yetkili@kurum.com.tr',
+                    ),
+                    validator: (v) => _validateEmail(v, 'yetkili e-posta'),
                   ),
                 ),
               ],
@@ -346,17 +374,26 @@ class DocumentFormSections extends StatelessWidget {
         initiallyExpanded: true,
         child: Column(
           children: [
-            TextField(
+            TextFormField(
               controller: studentNameController,
-              decoration: const InputDecoration(labelText: 'Ad Soyad *'),
+              decoration: const InputDecoration(
+                labelText: 'Ad Soyad *',
+                hintText: 'Örn: Adınız Soyadınız',
+              ),
+              validator: (v) => _validateMinLen(v, 'Ad Soyad', 2),
             ),
             const SizedBox(height: 10),
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: TextFormField(
                     controller: studentNoController,
-                    decoration: const InputDecoration(labelText: 'Öğrenci No *'),
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Öğrenci No *',
+                      hintText: 'Örn: 1030510000',
+                    ),
+                    validator: (v) => _validateMinLen(v, 'Öğrenci No', 3),
                   ),
                 ),
                 const SizedBox(width: 10),

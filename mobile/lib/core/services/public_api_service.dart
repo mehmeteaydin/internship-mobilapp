@@ -4,17 +4,41 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
+import 'package:staj_yardimcisi/core/services/api_base_url_resolver.dart';
 
 class PublicApiException implements Exception {
   const PublicApiException({
     required this.statusCode,
     required this.message,
     this.code,
+    this.details,
+    this.requestId,
   });
 
   final int statusCode;
   final String message;
   final String? code;
+  final Map<String, dynamic>? details;
+  final String? requestId;
+
+  List<String> get validationErrorMessages {
+    final errors = details?['errors'];
+    if (errors is! List) return const [];
+    final messages = <String>[];
+    for (final item in errors) {
+      if (item is Map<String, dynamic>) {
+        final loc = item['loc'];
+        final locText = loc is List
+            ? loc.where((part) => part != 'body').join('.')
+            : '';
+        final msg = (item['msg'] ?? '').toString().trim();
+        if (msg.isNotEmpty) {
+          messages.add(locText.isNotEmpty ? '$locText: $msg' : msg);
+        }
+      }
+    }
+    return messages;
+  }
 
   @override
   String toString() =>
@@ -40,20 +64,29 @@ class PublicApiService {
   PublicApiService({
     http.Client? client,
     String? baseUrl,
-    this.timeout = const Duration(seconds: 5),
+    this.timeout = const Duration(seconds: 10),
+    this.analyzeTimeout = const Duration(seconds: 35),
+    this.generateTimeout = const Duration(seconds: 60),
   })  : _client = client ?? http.Client(),
         _ownsClient = client == null,
         baseUrl = _normalizeBaseUrl(baseUrl ?? defaultBaseUrl);
 
-  static const String defaultBaseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://localhost:8000',
-  );
+  static const String _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
+
+  static String get defaultBaseUrl {
+    final trimmed = _configuredBaseUrl.trim();
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+    return resolveDefaultApiBaseUrl();
+  }
 
   final http.Client _client;
   final bool _ownsClient;
   final String baseUrl;
   final Duration timeout;
+  final Duration analyzeTimeout;
+  final Duration generateTimeout;
 
   static String _normalizeBaseUrl(String raw) {
     final trimmed = raw.trim();
@@ -69,6 +102,61 @@ class PublicApiService {
       return parsed;
     }
     return parsed.replace(queryParameters: queryParameters);
+  }
+
+  Future<TranscriptAnalyzeResultModel> analyzeTranscript({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    final uri = _buildUri('/api/v1/transcript/analyze');
+    final request = http.MultipartRequest('POST', uri)
+      ..files.add(
+        http.MultipartFile.fromBytes(
+          'file',
+          bytes,
+          filename: filename,
+        ),
+      );
+    final streamed = await _client.send(request).timeout(analyzeTimeout);
+    final response =
+        await http.Response.fromStream(streamed).timeout(analyzeTimeout);
+    _ensureSuccess(response);
+
+    final decoded =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return TranscriptAnalyzeResultModel.fromJson(decoded, fileName: filename);
+  }
+
+  Future<EligibilityResultModel> evaluateEligibility({
+    required Map<String, dynamic> parserSnapshotJson,
+    required TranscriptSnapshotModel confirmedSnapshot,
+    required String transcriptAnalysisToken,
+    required bool studentConfirmed,
+    bool assumeInProgressPassed = false,
+    List<String>? targetPeriods,
+  }) async {
+    final payload = <String, dynamic>{
+      'parser_snapshot': parserSnapshotJson,
+      'confirmed_snapshot': confirmedSnapshot.toJson(),
+      'transcript_analysis_token': transcriptAnalysisToken,
+      'student_confirmed': studentConfirmed,
+      'assume_in_progress_passed': assumeInProgressPassed,
+      if (targetPeriods != null && targetPeriods.isNotEmpty)
+        'target_periods': targetPeriods,
+    };
+
+    final response = await _client
+        .post(
+          _buildUri('/api/v1/eligibility/evaluate'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(payload),
+        )
+        .timeout(timeout);
+    _ensureSuccess(response);
+
+    final decoded =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return EligibilityResultModel.fromJson(decoded);
   }
 
   Future<List<AcademicPeriodModel>> fetchAcademicPeriods({
@@ -172,7 +260,7 @@ class PublicApiService {
           headers: headers,
           body: jsonEncode(payload),
         )
-        .timeout(timeout);
+        .timeout(generateTimeout);
     _ensureSuccess(response);
 
     final disposition = response.headers['content-disposition'] ?? '';
@@ -225,6 +313,8 @@ class PublicApiService {
     }
     String message = 'İstek başarısız oldu (HTTP ${response.statusCode}).';
     String? code;
+    Map<String, dynamic>? details;
+    String? requestId = response.headers['x-request-id'];
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map<String, dynamic>) {
@@ -232,9 +322,17 @@ class PublicApiService {
         if (detail is Map<String, dynamic>) {
           message = detail['message'] as String? ?? message;
           code = detail['code'] as String?;
+          if (detail['details'] is Map<String, dynamic>) {
+            details = detail['details'] as Map<String, dynamic>;
+          }
+          requestId = detail['request_id'] as String? ?? requestId;
         } else {
           message = decoded['message'] as String? ?? message;
           code = decoded['code'] as String?;
+          if (decoded['details'] is Map<String, dynamic>) {
+            details = decoded['details'] as Map<String, dynamic>;
+          }
+          requestId = decoded['request_id'] as String? ?? requestId;
         }
       }
     } catch (_) {
@@ -244,6 +342,8 @@ class PublicApiService {
       statusCode: response.statusCode,
       message: message,
       code: code,
+      details: details,
+      requestId: requestId,
     );
   }
 

@@ -1,12 +1,93 @@
 import 'package:flutter/material.dart';
 
-enum EligibilityStatus { eligible, reviewRequired, notEligible }
+enum EligibilityStatus {
+  eligible,
+  conditionalEligible,
+  reviewRequired,
+  notEligible;
 
-enum ConfidenceLevel { high, medium, low }
+  static EligibilityStatus fromApiValue(String? raw) {
+    switch ((raw ?? '').trim().toUpperCase()) {
+      case 'ELIGIBLE':
+        return EligibilityStatus.eligible;
+      case 'CONDITIONAL_ELIGIBLE':
+        return EligibilityStatus.conditionalEligible;
+      case 'REVIEW_REQUIRED':
+        return EligibilityStatus.reviewRequired;
+      case 'NOT_ELIGIBLE':
+      default:
+        return EligibilityStatus.notEligible;
+    }
+  }
+}
 
-enum TranscriptSourceFormat { eDevlet, obs, unknown }
+enum ConfidenceLevel {
+  high,
+  medium,
+  low;
 
-enum CourseTerm { fall, spring, unknown }
+  String get apiValue => name.toUpperCase();
+
+  static ConfidenceLevel fromApiValue(String? raw) {
+    switch ((raw ?? '').trim().toUpperCase()) {
+      case 'HIGH':
+        return ConfidenceLevel.high;
+      case 'MEDIUM':
+        return ConfidenceLevel.medium;
+      case 'LOW':
+      default:
+        return ConfidenceLevel.low;
+    }
+  }
+}
+
+enum TranscriptSourceFormat {
+  eDevlet,
+  obs,
+  unknown;
+
+  static TranscriptSourceFormat fromApiValue(String? raw) {
+    switch ((raw ?? '').trim().toUpperCase()) {
+      case 'E_DEVLET':
+        return TranscriptSourceFormat.eDevlet;
+      case 'OBS':
+        return TranscriptSourceFormat.obs;
+      case 'UNKNOWN':
+      default:
+        return TranscriptSourceFormat.unknown;
+    }
+  }
+}
+
+enum CourseTerm {
+  fall,
+  spring,
+  unknown;
+
+  String? get apiValue {
+    switch (this) {
+      case CourseTerm.fall:
+        return 'FALL';
+      case CourseTerm.spring:
+        return 'SPRING';
+      case CourseTerm.unknown:
+        return null;
+    }
+  }
+
+  static CourseTerm? fromApiValue(String? raw) {
+    switch ((raw ?? '').trim().toUpperCase()) {
+      case 'FALL':
+        return CourseTerm.fall;
+      case 'SPRING':
+        return CourseTerm.spring;
+      case '':
+        return null;
+      default:
+        return CourseTerm.unknown;
+    }
+  }
+}
 
 enum PeriodType { sem, sum }
 
@@ -187,6 +268,38 @@ class CourseSnapshotModel {
   final bool retakeDetected;
   final String? retakeNote;
 
+  factory CourseSnapshotModel.fromJson(Map<String, dynamic> json) {
+    return CourseSnapshotModel(
+      detected: json['detected'] as bool? ?? false,
+      courseCode: json['course_code'] as String?,
+      courseName: json['course_name'] as String?,
+      grade: json['grade'] as String?,
+      passedAcademicYearIndex:
+          (json['passed_academic_year_index'] as num?)?.toInt(),
+      passedTerm: CourseTerm.fromApiValue(json['passed_term'] as String?),
+      termLabel: json['term_label'] as String?,
+      confidence:
+          ConfidenceLevel.fromApiValue(json['confidence'] as String?),
+      retakeDetected: json['retake_detected'] as bool? ?? false,
+      retakeNote: json['retake_note'] as String?,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'detected': detected,
+      'course_code': courseCode,
+      'course_name': courseName,
+      'grade': grade,
+      'passed_academic_year_index': passedAcademicYearIndex,
+      'passed_term': passedTerm?.apiValue,
+      'term_label': termLabel,
+      'confidence': confidence.apiValue,
+      'retake_detected': retakeDetected,
+      'retake_note': retakeNote,
+    };
+  }
+
   CourseSnapshotModel copyWith({
     bool? detected,
     String? courseCode,
@@ -198,19 +311,22 @@ class CourseSnapshotModel {
     ConfidenceLevel? confidence,
     bool? retakeDetected,
     String? retakeNote,
+    bool clearCourseFields = false,
   }) {
     return CourseSnapshotModel(
       detected: detected ?? this.detected,
-      courseCode: courseCode ?? this.courseCode,
-      courseName: courseName ?? this.courseName,
-      grade: grade ?? this.grade,
-      passedAcademicYearIndex:
-          passedAcademicYearIndex ?? this.passedAcademicYearIndex,
-      passedTerm: passedTerm ?? this.passedTerm,
-      termLabel: termLabel ?? this.termLabel,
+      courseCode: clearCourseFields ? null : (courseCode ?? this.courseCode),
+      courseName: clearCourseFields ? null : (courseName ?? this.courseName),
+      grade: clearCourseFields ? null : (grade ?? this.grade),
+      passedAcademicYearIndex: clearCourseFields
+          ? null
+          : (passedAcademicYearIndex ?? this.passedAcademicYearIndex),
+      passedTerm: clearCourseFields ? null : (passedTerm ?? this.passedTerm),
+      termLabel: clearCourseFields ? null : (termLabel ?? this.termLabel),
       confidence: confidence ?? this.confidence,
-      retakeDetected: retakeDetected ?? this.retakeDetected,
-      retakeNote: retakeNote ?? this.retakeNote,
+      retakeDetected:
+          clearCourseFields ? false : (retakeDetected ?? this.retakeDetected),
+      retakeNote: clearCourseFields ? null : (retakeNote ?? this.retakeNote),
     );
   }
 }
@@ -223,6 +339,33 @@ class TranscriptSnapshotModel {
     required this.isg2,
     this.onlyInternshipRemaining = false,
   });
+
+  factory TranscriptSnapshotModel.fromJson(Map<String, dynamic> json) {
+    return TranscriptSnapshotModel(
+      currentClassYear: (json['current_class_year'] as num?)?.toInt() ?? 1,
+      classYearConfidence: ConfidenceLevel.fromApiValue(
+        json['class_year_confidence'] as String?,
+      ),
+      isg1: CourseSnapshotModel.fromJson(
+        (json['isg1'] as Map<String, dynamic>?) ?? const <String, dynamic>{},
+      ),
+      isg2: CourseSnapshotModel.fromJson(
+        (json['isg2'] as Map<String, dynamic>?) ?? const <String, dynamic>{},
+      ),
+      onlyInternshipRemaining:
+          json['only_internship_remaining'] as bool? ?? false,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'current_class_year': currentClassYear,
+      'class_year_confidence': classYearConfidence.apiValue,
+      'isg1': isg1.toJson(),
+      'isg2': isg2.toJson(),
+      'only_internship_remaining': onlyInternshipRemaining,
+    };
+  }
 
   final int currentClassYear;
   final ConfidenceLevel classYearConfidence;
@@ -246,6 +389,62 @@ class TranscriptSnapshotModel {
           onlyInternshipRemaining ?? this.onlyInternshipRemaining,
     );
   }
+}
+
+class TranscriptAnalyzeResultModel {
+  const TranscriptAnalyzeResultModel({
+    required this.fileName,
+    required this.sourceFormat,
+    required this.parserSnapshot,
+    required this.rawParserSnapshotJson,
+    required this.analysisHash,
+    required this.transcriptAnalysisToken,
+    required this.tokenExpiresInSeconds,
+    required this.requiresStudentConfirmation,
+    required this.lowConfidenceFields,
+    required this.warnings,
+  });
+
+  factory TranscriptAnalyzeResultModel.fromJson(
+    Map<String, dynamic> json, {
+    required String fileName,
+  }) {
+    final rawSnapshot = Map<String, dynamic>.from(
+      (json['parser_snapshot'] as Map<String, dynamic>?) ??
+          const <String, dynamic>{},
+    );
+    final lowConfidenceRaw =
+        json['low_confidence_fields'] as List<dynamic>? ?? const [];
+    final warningsRaw = json['warnings'] as List<dynamic>? ?? const [];
+
+    return TranscriptAnalyzeResultModel(
+      fileName: fileName,
+      sourceFormat:
+          TranscriptSourceFormat.fromApiValue(json['source_format'] as String?),
+      parserSnapshot: TranscriptSnapshotModel.fromJson(rawSnapshot),
+      rawParserSnapshotJson: rawSnapshot,
+      analysisHash: json['analysis_hash'] as String? ?? '',
+      transcriptAnalysisToken:
+          json['transcript_analysis_token'] as String? ?? '',
+      tokenExpiresInSeconds:
+          (json['token_expires_in_seconds'] as num?)?.toInt() ?? 900,
+      requiresStudentConfirmation:
+          json['requires_student_confirmation'] as bool? ?? true,
+      lowConfidenceFields: lowConfidenceRaw.map((e) => e.toString()).toList(),
+      warnings: warningsRaw.map((e) => e.toString()).toList(),
+    );
+  }
+
+  final String fileName;
+  final TranscriptSourceFormat sourceFormat;
+  final TranscriptSnapshotModel parserSnapshot;
+  final Map<String, dynamic> rawParserSnapshotJson;
+  final String analysisHash;
+  final String transcriptAnalysisToken;
+  final int tokenExpiresInSeconds;
+  final bool requiresStudentConfirmation;
+  final List<String> lowConfidenceFields;
+  final List<String> warnings;
 }
 
 class TranscriptSampleProfile {
@@ -281,6 +480,19 @@ class PeriodEvaluationModel {
     this.overriddenBy,
   });
 
+  factory PeriodEvaluationModel.fromJson(Map<String, dynamic> json) {
+    final rawType = (json['period_type'] as String?)?.trim().toUpperCase();
+    return PeriodEvaluationModel(
+      periodId: json['period_id'] as String? ?? '',
+      academicYearIndex: (json['academic_year_index'] as num?)?.toInt() ?? 0,
+      periodType: rawType == 'SEM' ? PeriodType.sem : PeriodType.sum,
+      status: EligibilityStatus.fromApiValue(json['status'] as String?),
+      maxCountInfo: (json['max_count_info'] as num?)?.toInt() ?? 0,
+      reason: json['reason'] as String? ?? '',
+      overriddenBy: json['overridden_by'] as String?,
+    );
+  }
+
   final String periodId;
   final int academicYearIndex;
   final PeriodType periodType;
@@ -303,22 +515,85 @@ class EligibilityResultModel {
     required this.periods,
     required this.warnings,
     required this.informationalLimitsNote,
+    this.ruleSetId,
+    this.activeProfile,
     this.declarationBadge,
+    this.documentAuthorizationToken,
     this.documentTokenExpiresInSeconds,
+    this.assumptions = const [],
     this.commissionGuidance,
   });
 
+  factory EligibilityResultModel.fromJson(Map<String, dynamic> json) {
+    final rawProfile = (json['active_profile'] as String? ?? 'NONE').trim().toUpperCase();
+    final modifiedRaw = json['modified_fields'] as List<dynamic>? ?? const [];
+    final eligibleIdsRaw =
+        json['eligible_period_ids'] as List<dynamic>? ?? const [];
+    final periodsRaw = json['periods'] as List<dynamic>? ?? const [];
+    final assumptionsRaw = json['assumptions'] as List<dynamic>? ?? const [];
+    final warningsRaw = json['warnings'] as List<dynamic>? ?? const [];
+
+    return EligibilityResultModel(
+      ruleSetId: json['rule_set_id'] as String?,
+      ruleVersion: json['rule_version'] as String? ?? '',
+      overallStatus:
+          EligibilityStatus.fromApiValue(json['overall_status'] as String?),
+      activeProfile: rawProfile,
+      activeProfileLabel: _profileLabel(rawProfile),
+      studentConfirmed: json['student_confirmed'] as bool? ?? false,
+      studentDeclared: json['student_declared'] as bool? ?? false,
+      modifiedFields: modifiedRaw.map((e) => e.toString()).toList(),
+      declarationBadge: json['declaration_badge'] as String?,
+      documentAuthorized: json['document_authorized'] as bool? ?? false,
+      documentAuthorizationToken:
+          json['document_authorization_token'] as String?,
+      documentTokenExpiresInSeconds:
+          (json['document_token_expires_in_seconds'] as num?)?.toInt(),
+      eligiblePeriodIds: eligibleIdsRaw.map((e) => e.toString()).toList(),
+      periods: periodsRaw
+          .map((e) => PeriodEvaluationModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      assumptions: assumptionsRaw.map((e) => e.toString()).toList(),
+      warnings: warningsRaw.map((e) => e.toString()).toList(),
+      informationalLimitsNote:
+          json['informational_limits_note'] as String? ?? '',
+      commissionGuidance: json['commission_guidance'] as String?,
+    );
+  }
+
+  static String _profileLabel(String profile) {
+    switch (profile) {
+      case 'ISG2':
+        return 'İSG-1 + İSG-2 Tam Profili';
+      case 'ISG1':
+        return 'Yalnızca İSG-1 Profili';
+      case 'CONDITIONAL_ISG2':
+        return 'Koşullu İSG-2 Profili (Devam Eden Ders)';
+      case 'CONDITIONAL_ISG1':
+        return 'Koşullu İSG-1 Profili (Devam Eden Ders)';
+      case 'REVIEW_REQUIRED':
+        return 'Komisyon İncelemesi Gerekli';
+      case 'NONE':
+      default:
+        return 'İSG Şartı Sağlanmadı';
+    }
+  }
+
+  final String? ruleSetId;
   final String ruleVersion;
   final EligibilityStatus overallStatus;
+  final String? activeProfile;
   final String activeProfileLabel;
   final bool studentConfirmed;
   final bool studentDeclared;
   final List<String> modifiedFields;
   final String? declarationBadge;
   final bool documentAuthorized;
+  final String? documentAuthorizationToken;
   final int? documentTokenExpiresInSeconds;
   final List<String> eligiblePeriodIds;
   final List<PeriodEvaluationModel> periods;
+  final List<String> assumptions;
   final List<String> warnings;
   final String informationalLimitsNote;
   final String? commissionGuidance;
