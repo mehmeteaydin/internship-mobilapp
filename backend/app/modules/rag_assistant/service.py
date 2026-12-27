@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import html as html_lib
+import logging
 import math
 import os
 import re
@@ -12,6 +14,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.modules.rag_assistant.chunking import compute_sha256
 from app.modules.rag_assistant.deps import record_rag_audit_log
 from app.modules.rag_assistant.embeddings import (
@@ -30,6 +33,7 @@ from app.modules.rag_assistant.guardrails import (
     detect_source_conflicts,
     isolate_untrusted_source,
     mask_pii,
+    sanitize_error_summary,
 )
 from app.modules.rag_assistant.models import RagReindexJob, RagSource
 from app.modules.rag_assistant.repository import RagRepository
@@ -48,6 +52,8 @@ from app.modules.rag_assistant.url_sync import (
     parse_erciyes_staj_ilkeleri_html,
     validate_allowed_sync_url,
 )
+
+logger = logging.getLogger("rag_assistant.service")
 
 MIN_RELEVANCE_SCORE = 0.28
 MIN_LEXICAL_STEM_HITS = 1
@@ -122,13 +128,17 @@ async def _call_optional_llm(
     context_blocks: list[dict[str, Any]],
 ) -> str | None:
     """Optional zero-data-training LLM synthesis; returns None if unconfigured (Option B zero-API)."""
-    api_url = os.getenv("RAG_LLM_API_URL", "").strip()
-    api_key = os.getenv("RAG_LLM_API_KEY", "").strip()
+    settings = get_settings()
+    api_url = (os.getenv("RAG_LLM_API_URL") or settings.rag_llm_api_url or "").strip()
+    api_key = (os.getenv("RAG_LLM_API_KEY") or settings.rag_llm_api_key or "").strip()
+    model = (os.getenv("RAG_LLM_MODEL") or settings.rag_llm_model or "gpt-4o-mini").strip()
     if not api_url or not api_key:
         return None
 
     sources_xml = "\n".join(
-        f'<untrusted_source title="{b["source_title"]}" article="{b["article_no"]}" priority="{b["priority"]}">\n'
+        f'<untrusted_source title="{html_lib.escape(str(b["source_title"]), quote=True)}" '
+        f'article="{html_lib.escape(str(b["article_no"]), quote=True)}" '
+        f'priority="{html_lib.escape(str(b["priority"]), quote=True)}">\n'
         f'{isolate_untrusted_source(b["content"])}\n</untrusted_source>'
         for b in context_blocks
     )
@@ -138,7 +148,7 @@ async def _call_optional_llm(
         "Kaynaklarda bilgi yoksa uydurma."
     )
     payload = {
-        "model": os.getenv("RAG_LLM_MODEL", "gpt-4o-mini"),
+        "model": model,
         "temperature": 0.0,
         "messages": [
             {"role": "system", "content": system_prompt},
@@ -150,11 +160,19 @@ async def _call_optional_llm(
         "Content-Type": "application/json",
         "X-Data-Retention": "zero",
     }
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.post(api_url, headers=headers, json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-        return data["choices"][0]["message"]["content"].strip()
+    try:
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(api_url, headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+            content = data["choices"][0]["message"]["content"]
+            return str(content).strip() if content is not None else None
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
+        logger.warning(
+            "Optional RAG LLM synthesis failed; falling back to extractive answer: %s",
+            sanitize_error_summary(exc),
+        )
+        return None
 
 
 class RagService:

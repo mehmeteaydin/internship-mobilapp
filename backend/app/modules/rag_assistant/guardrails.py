@@ -145,7 +145,7 @@ def detect_source_conflicts(question: str, chunks: list[dict]) -> ConflictResult
                 conflict_detected=True,
                 conflict_summary=(
                     "Fakülte Staj Yönergesi (Madde 7) işletmenin çalışması hâlinde Cumartesi günlerinin "
-                    "iş günü sayılabileceğini belirtirken, Bilgisayar Mühendisliği Bölümü Staj Komisyonu "
+                    "iş günü sayılabileceğini belirtirken, Yazılım Mühendisliği Bölümü Staj Komisyonu "
                     "Esasları (Karar 2026/04) varsayılan düzeni haftada 5 iş günü olarak sınırlandırır ve "
                     "Cumartesi için imzalı çalışma yazısı ile komisyon ön onayı şartı arar."
                 ),
@@ -171,7 +171,7 @@ def detect_source_conflicts(question: str, chunks: list[dict]) -> ConflictResult
                     conflict_detected=True,
                     conflict_summary=(
                         "Fakülte Staj Yönergesi (Madde 10) staj defteri teslimi için dönemin ilk 15 iş gününü "
-                        "tanımlarken, Bilgisayar Mühendisliği Bölümü Staj Komisyonu Esasları (Karar 2026/06) "
+                        "tanımlarken, Yazılım Mühendisliği Bölümü Staj Komisyonu Esasları (Karar 2026/06) "
                         "ilk 10 iş günü içinde teslim şartı getirmiştir."
                     ),
                     conflicting_chunk_ids=tuple(c["chunk_id"] for c, _ in by_source_sub.values()),
