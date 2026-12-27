@@ -22,7 +22,10 @@ import { RagKnowledgePage } from "@/features/rag-knowledge/RagKnowledgePage";
 import { RuleMatrixPage } from "@/features/rule-matrix/RuleMatrixPage";
 import type { RuleConfigV31 } from "@/features/rule-matrix/schema";
 import { TemplatesPage } from "@/features/templates/TemplatesPage";
-import { VersionHistoryPage } from "@/features/version-history/VersionHistoryPage";
+import {
+  computeNextDraftVersionTag,
+  VersionHistoryPage,
+} from "@/features/version-history/VersionHistoryPage";
 import { adminApi } from "@/lib/api/client";
 
 type TabId =
@@ -102,7 +105,7 @@ function AdminShell() {
     try {
       const created = await adminApi.createDraftFrom(
         activePublished.id,
-        `v3.${ruleSets.length + 1}.0-draft`
+        computeNextDraftVersionTag(ruleSets)
       );
       setSaveMessage(`Yeni taslak oluşturuldu (${created.version_tag}).`);
       await ruleSetsQuery.refetch();

@@ -9,6 +9,22 @@ import { adminApi } from "@/lib/api/client";
 import type { RuleSetRecord, SimulateDiffResponse } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
 
+export function computeNextDraftVersionTag(ruleSets: RuleSetRecord[]): string {
+  const existingTags = new Set(ruleSets.map((r) => r.version_tag));
+  let maxMinor = 1;
+  for (const rs of ruleSets) {
+    const match = /^v3\.(\d+)\./.exec(rs.version_tag);
+    if (match) {
+      maxMinor = Math.max(maxMinor, Number(match[1]));
+    }
+  }
+  let candidateMinor = maxMinor + 1;
+  while (existingTags.has(`v3.${candidateMinor}.0-draft`)) {
+    candidateMinor += 1;
+  }
+  return `v3.${candidateMinor}.0-draft`;
+}
+
 export function VersionHistoryPage({
   ruleSets,
   onRefresh,
@@ -19,6 +35,8 @@ export function VersionHistoryPage({
   const [simResult, setSimResult] = useState<SimulateDiffResponse | null>(null);
   const [publishTarget, setPublishTarget] = useState<RuleSetRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RuleSetRecord | null>(null);
+  const [draftSource, setDraftSource] = useState<RuleSetRecord | null>(null);
+  const [draftTag, setDraftTag] = useState("");
   const [approvedBy, setApprovedBy] = useState("Bölüm Staj Komisyonu (Yazılı Onay)");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -71,12 +89,25 @@ export function VersionHistoryPage({
     }
   };
 
-  const handleCreateDraft = async (rs: RuleSetRecord) => {
+  const handleOpenCreateDraft = (rs: RuleSetRecord) => {
     setErrorMsg(null);
+    setDraftSource(rs);
+    setDraftTag(computeNextDraftVersionTag(ruleSets));
+  };
+
+  const handleConfirmCreateDraft = async () => {
+    if (!draftSource) return;
+    const cleanTag = draftTag.trim();
+    if (cleanTag.length < 2) {
+      setErrorMsg("Sürüm etiketi en az 2 karakter olmalıdır.");
+      return;
+    }
+    setErrorMsg(null);
+    setStatusMsg(null);
     try {
-      const tag = `v3.${ruleSets.length + 1}.0-draft`;
-      const created = await adminApi.createDraftFrom(rs.id, tag);
+      const created = await adminApi.createDraftFrom(draftSource.id, cleanTag);
       setStatusMsg(`Yeni taslak oluşturuldu: ${created.version_tag}`);
+      setDraftSource(null);
       await onRefresh();
     } catch (err) {
       setErrorMsg(formatApiError(err));
@@ -147,7 +178,7 @@ export function VersionHistoryPage({
                       </>
                     ) : (
                       <>
-                        <Button variant="secondary" size="sm" onClick={() => handleCreateDraft(rs)}>
+                        <Button variant="secondary" size="sm" onClick={() => handleOpenCreateDraft(rs)}>
                           <Plus className="h-3.5 w-3.5" /> Taslak Türet
                         </Button>
                         {rs.status === "ARCHIVED" && (
@@ -228,6 +259,25 @@ export function VersionHistoryPage({
               İptal
             </Button>
             <Button onClick={handlePublish}>Onayla ve Yayınla</Button>
+          </div>
+        </div>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(draftSource)}
+        onClose={() => setDraftSource(null)}
+        title={`Yeni Taslak Türet (${draftSource?.version_tag})`}
+      >
+        <div className="space-y-4">
+          <div>
+            <Label>Yeni Taslak Sürüm Etiketi</Label>
+            <Input value={draftTag} onChange={(e) => setDraftTag(e.target.value)} />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setDraftSource(null)}>
+              İptal
+            </Button>
+            <Button onClick={handleConfirmCreateDraft}>Taslağı Oluştur</Button>
           </div>
         </div>
       </Dialog>
