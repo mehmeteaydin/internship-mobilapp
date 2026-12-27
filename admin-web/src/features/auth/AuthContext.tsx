@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
-import { adminApi, ApiClientError } from "@/lib/api/client";
+import { adminApi, ApiClientError, setUnauthorizedHandler } from "@/lib/api/client";
 import type { AdminUser } from "@/lib/api/types";
 
 interface AuthContextValue {
@@ -16,11 +16,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => setAdmin(null));
     adminApi
       .me()
       .then((user) => setAdmin(user))
       .catch(() => setAdmin(null))
       .finally(() => setLoading(false));
+    return () => {
+      setUnauthorizedHandler(null);
+    };
   }, []);
 
   const login = async (email: string, password: string) => {

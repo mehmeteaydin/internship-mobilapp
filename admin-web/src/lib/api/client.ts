@@ -21,6 +21,8 @@ const USE_MOCK = ((import.meta.env.VITE_USE_MOCK_API as string | undefined) ?? "
 
 let accessToken: string | null = null;
 let mockAuthenticated = false;
+let refreshPromise: Promise<boolean> | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 
 export class ApiClientError extends Error {
   status: number;
@@ -41,19 +43,38 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+export function setUnauthorizedHandler(cb: (() => void) | null): void {
+  unauthorizedHandler = cb;
+}
+
 async function tryRefreshAccessToken(): Promise<boolean> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/admin/auth/refresh`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-  });
-  if (!res.ok) {
-    accessToken = null;
-    return false;
+  if (refreshPromise) {
+    return refreshPromise;
   }
-  const data = (await res.json()) as { access_token: string };
-  accessToken = data.access_token;
-  return true;
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/v1/admin/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        accessToken = null;
+        unauthorizedHandler?.();
+        return false;
+      }
+      const data = (await res.json()) as { access_token: string };
+      accessToken = data.access_token;
+      return true;
+    } catch {
+      accessToken = null;
+      unauthorizedHandler?.();
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
@@ -71,7 +92,12 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     credentials: "include",
   });
 
-  if (res.status === 401 && retry && !path.includes("/admin/auth/login")) {
+  if (
+    res.status === 401 &&
+    retry &&
+    !path.includes("/admin/auth/login") &&
+    !path.includes("/admin/auth/refresh")
+  ) {
     const refreshed = await tryRefreshAccessToken();
     if (refreshed) {
       return request<T>(path, init, false);
