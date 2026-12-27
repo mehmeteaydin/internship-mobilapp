@@ -5,8 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
-import { Switch, Table } from "@/components/ui/primitives";
+import { Alert, Switch, Table } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/client";
+import { formatApiError } from "../auth/AuthContext";
 
 export function AcademicCalendarPage() {
   const periodsQuery = useQuery({
@@ -26,14 +27,32 @@ export function AcademicCalendarPage() {
     is_workday_override: false,
     source: "Resmî Gazete",
   });
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const handleAddHoliday = async () => {
-    await adminApi.createCalendarDay(newHoliday);
-    await daysQuery.refetch();
+    setErr(null);
+    setMsg(null);
+    if (!newHoliday.date.trim() || !newHoliday.name.trim()) {
+      setErr("Tarih ve tatil adı alanları zorunludur.");
+      return;
+    }
+    try {
+      await adminApi.createCalendarDay({
+        ...newHoliday,
+        name: newHoliday.name.trim(),
+      });
+      setMsg(`${newHoliday.date} tatil kaydı eklendi.`);
+      await daysQuery.refetch();
+    } catch (e) {
+      setErr(formatApiError(e));
+    }
   };
 
   return (
     <div className="space-y-6">
+      {msg && <Alert variant="success">{msg}</Alert>}
+      {err && <Alert variant="danger">{err}</Alert>}
       <Card>
         <CardHeader>
           <CardTitle>Akademik Staj Dönem Pencereleri (`academic_periods`)</CardTitle>
@@ -151,8 +170,15 @@ export function AcademicCalendarPage() {
                       variant="ghost"
                       size="sm"
                       onClick={async () => {
-                        await adminApi.deleteCalendarDay(d.id);
-                        await daysQuery.refetch();
+                        setErr(null);
+                        setMsg(null);
+                        try {
+                          await adminApi.deleteCalendarDay(d.id);
+                          setMsg(`${d.date} tatil kaydı silindi.`);
+                          await daysQuery.refetch();
+                        } catch (e) {
+                          setErr(formatApiError(e));
+                        }
                       }}
                     >
                       <Trash2 className="h-4 w-4 text-red-600" />

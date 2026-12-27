@@ -5,8 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
-import { Table } from "@/components/ui/primitives";
+import { Alert, Table } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/client";
+import { formatApiError } from "../auth/AuthContext";
 
 export function CourseAliasesPage() {
   const query = useQuery({
@@ -17,18 +18,30 @@ export function CourseAliasesPage() {
   const [courseType, setCourseType] = useState<"ISG1" | "ISG2">("ISG1");
   const [courseCode, setCourseCode] = useState("");
   const [courseNameAlias, setCourseNameAlias] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
 
   const handleAdd = async () => {
-    if (!courseCode.trim() || !courseNameAlias.trim()) return;
-    await adminApi.createCourseAlias({
-      course_type: courseType,
-      course_code: courseCode.trim().toUpperCase(),
-      course_name_alias: courseNameAlias.trim(),
-      is_active: true,
-    });
-    setCourseCode("");
-    setCourseNameAlias("");
-    await query.refetch();
+    setErr(null);
+    setMsg(null);
+    if (!courseCode.trim() || !courseNameAlias.trim()) {
+      setErr("Ders kodu ve transkript ders adı alanları zorunludur.");
+      return;
+    }
+    try {
+      await adminApi.createCourseAlias({
+        course_type: courseType,
+        course_code: courseCode.trim().toUpperCase(),
+        course_name_alias: courseNameAlias.trim(),
+        is_active: true,
+      });
+      setCourseCode("");
+      setCourseNameAlias("");
+      setMsg("Ders kodu takma adı eklendi.");
+      await query.refetch();
+    } catch (e) {
+      setErr(formatApiError(e));
+    }
   };
 
   return (
@@ -40,6 +53,8 @@ export function CourseAliasesPage() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {msg && <Alert variant="success">{msg}</Alert>}
+        {err && <Alert variant="danger">{err}</Alert>}
         <div className="grid gap-3 rounded-lg border bg-slate-50 p-3 md:grid-cols-4">
           <div>
             <Label>Ders Tipi</Label>
@@ -100,8 +115,15 @@ export function CourseAliasesPage() {
                     variant="ghost"
                     size="sm"
                     onClick={async () => {
-                      await adminApi.deleteCourseAlias(item.id);
-                      await query.refetch();
+                      setErr(null);
+                      setMsg(null);
+                      try {
+                        await adminApi.deleteCourseAlias(item.id);
+                        setMsg(`${item.course_code} takma adı silindi.`);
+                        await query.refetch();
+                      } catch (e) {
+                        setErr(formatApiError(e));
+                      }
                     }}
                   >
                     <Trash2 className="h-4 w-4 text-red-600" />

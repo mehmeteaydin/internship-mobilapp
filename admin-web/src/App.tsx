@@ -95,8 +95,18 @@ function AdminShell() {
 
   const handleCreateDraft = async () => {
     if (!activePublished) return;
-    await adminApi.createDraftFrom(activePublished.id, `v3.${ruleSets.length + 1}.0-draft`);
-    await ruleSetsQuery.refetch();
+    setGlobalError(null);
+    setSaveMessage(null);
+    try {
+      const created = await adminApi.createDraftFrom(
+        activePublished.id,
+        `v3.${ruleSets.length + 1}.0-draft`
+      );
+      setSaveMessage(`Yeni taslak oluşturuldu (${created.version_tag}).`);
+      await ruleSetsQuery.refetch();
+    } catch (err) {
+      setGlobalError(formatApiError(err));
+    }
   };
 
   return (
