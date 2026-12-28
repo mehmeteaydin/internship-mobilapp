@@ -217,12 +217,26 @@ def calculate_internship_dates(
             )
 
     if reference_date is not None:
-        days_until_start = (effective_start_date - reference_date).days
-        if days_until_start < min_advance_application_days:
+        workdays_until_start = 0
+        probe = reference_date
+        while probe < effective_start_date:
+            probe_counted, _, _ = _evaluate_calendar_day(
+                probe,
+                saturday_counted=saturday_counted,
+                exclude_public_holidays=exclude_public_holidays,
+                count_half_day_public_holidays_as_full_workday=(
+                    count_half_day_public_holidays_as_full_workday
+                ),
+                holiday=holiday_map.get(probe),
+            )
+            if probe_counted:
+                workdays_until_start += 1
+            probe += timedelta(days=1)
+        if workdays_until_start < min_advance_application_days:
             warnings.append(
                 f"Bölüm staj ilkelerine göre başvuru belgeleri staj başlangıcından en az "
-                f"{min_advance_application_days} gün önce teslim edilmelidir "
-                f"(kalan süre: {days_until_start} gün)."
+                f"{min_advance_application_days} iş günü önce teslim edilmelidir "
+                f"(kalan süre: {workdays_until_start} iş günü)."
             )
 
     return CalculateDatesResponse(

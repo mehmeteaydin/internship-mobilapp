@@ -18,9 +18,6 @@ _DEFAULT_REQUIRED_FIELDS = (
     "email",
     "address",
     "period_name",
-    "start_date",
-    "end_date",
-    "work_days",
     "workday_mode",
     "company_name",
     "company_tax_no",
@@ -36,14 +33,11 @@ _ERCIYES_MANDATORY_REQUIRED_FIELDS = (
     "email",
     "phone",
     "address",
-    "work_days",
     "company_name",
     "company_address",
     "company_activity_area",
     "company_phone",
     "company_email",
-    "start_date",
-    "end_date",
     "supervisor_name",
     "supervisor_title",
     "supervisor_email",
@@ -130,9 +124,9 @@ class DocumentGenerateRequest(BaseModel):
     prev_internship_1_days: int | str | None = None
     prev_internship_2_company: str | None = Field(default=None, max_length=200)
     prev_internship_2_days: int | str | None = None
-    checklist_docs_completed: bool = True
-    checklist_company_agreement: bool = True
-    checklist_engineer_present: bool = True
+    checklist_docs_completed: bool | None = None
+    checklist_company_agreement: bool | None = None
+    checklist_engineer_present: bool | None = None
     checklist_rejected_resubmission: bool = False
     checklist_same_company_approval: bool = False
 
@@ -186,5 +180,20 @@ class DocumentGenerateRequest(BaseModel):
             if missing:
                 raise ValueError(
                     f"Erciyes zorunlu staj formu için alanlar eksik: {', '.join(missing)}"
+                )
+        elif self.template_key == "erciyes_control_form":
+            missing_checks = [
+                field
+                for field in (
+                    "checklist_docs_completed",
+                    "checklist_company_agreement",
+                    "checklist_engineer_present",
+                )
+                if getattr(self, field) is None
+            ]
+            if missing_checks:
+                raise ValueError(
+                    "Kontrol formu için 3 öğrenci taahhüdü açıkça gönderilmelidir: "
+                    + ", ".join(missing_checks)
                 )
         return self

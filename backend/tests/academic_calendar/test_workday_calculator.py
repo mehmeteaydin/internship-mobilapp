@@ -198,16 +198,19 @@ def test_official_period_window_emits_non_blocking_warning_when_outside() -> Non
 
 
 def test_ten_day_advance_application_notice_warning() -> None:
+    # 2027-06-21 is Monday.
+    # 2027-06-11 (Fri) is only 6 workdays before Monday 2027-06-21 (excludes Sat/Sun) -> warns!
     too_soon = calculate_internship_dates(
         start_date=date(2027, 6, 21),
         target_work_days=20,
-        reference_date=date(2027, 6, 15),  # 6 days before start (< 10)
+        reference_date=date(2027, 6, 11),
     )
-    assert any("en az 10 gün" in w for w in too_soon.warnings)
+    assert any("en az 10 iş günü" in w for w in too_soon.warnings)
 
+    # 2027-06-07 (Mon) -> 10 workdays before 2027-06-21 (Mon) -> no warning!
     on_time = calculate_internship_dates(
         start_date=date(2027, 6, 21),
         target_work_days=20,
-        reference_date=date(2027, 6, 11),  # exactly 10 days before start
+        reference_date=date(2027, 6, 7),
     )
     assert on_time.warnings == []
