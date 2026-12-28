@@ -23,6 +23,7 @@ from app.modules.academic_calendar.schemas import (
     DayType,
 )
 from app.modules.admin_auth.audit import write_audit_log
+from app.modules.rules_engine.evaluator import istanbul_today
 from app.modules.rules_engine.schemas import RuleConfigV31
 from app.modules.rules_engine.service import RulesEngineService
 
@@ -352,11 +353,13 @@ class AcademicCalendarService:
             allow_saturday_workday = cfg.global_toggles.allow_saturday_workday
             count_half_day_as_full = cfg.global_toggles.count_half_day_public_holidays_as_full_workday
 
+        reference_date = payload.application_date or istanbul_today()
+        horizon_start = min(payload.start_date, reference_date)
         horizon_end = payload.start_date + timedelta(days=400)
         day_rows = (
             await self.db.execute(
                 select(CalendarDay).where(
-                    CalendarDay.date >= payload.start_date,
+                    CalendarDay.date >= horizon_start,
                     CalendarDay.date <= horizon_end,
                 )
             )
@@ -396,7 +399,7 @@ class AcademicCalendarService:
             count_half_day_public_holidays_as_full_workday=count_half_day_as_full,
             holidays=holidays,
             period_window=period_window,
-            reference_date=payload.application_date or date.today(),
+            reference_date=reference_date,
         )
         if extra_warnings:
             result = result.model_copy(

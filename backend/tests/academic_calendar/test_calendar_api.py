@@ -307,7 +307,7 @@ async def test_calculate_dates_endpoint_uses_db_holidays_period_window_and_rule_
         },
     )
     assert calc_late.status_code == 200
-    assert any("en az 10 gün" in w for w in calc_late.json()["warnings"])
+    assert any("en az 10 iş günü" in w for w in calc_late.json()["warnings"])
 
     # 2) Publish new rule version enabling Saturday workdays -> 6-day mode ends Tuesday 2027-07-13
     d2 = await ac.post(

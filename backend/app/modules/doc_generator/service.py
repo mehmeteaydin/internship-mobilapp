@@ -15,6 +15,8 @@ from app.core.config import Settings
 from app.core.database import utcnow
 from app.core.errors import ApiError
 from app.core.hmac_tokens import verify_document_authorization_token
+from app.modules.academic_calendar.schemas import CalculateDatesRequest
+from app.modules.academic_calendar.service import AcademicCalendarService
 from app.modules.admin_auth.audit import write_audit_log
 from app.modules.doc_generator.models import DocumentTemplate
 from app.modules.doc_generator.renderer import (
@@ -23,6 +25,7 @@ from app.modules.doc_generator.renderer import (
     compute_sha256_prefixed,
     convert_docx_bytes_to_pdf_tmpfs,
     extract_docx_placeholders,
+    format_tr_date,
     render_docx_bytes,
     render_erciyes_control_pdf_bytes,
     validate_erciyes_control_pdf_template,
@@ -30,6 +33,7 @@ from app.modules.doc_generator.renderer import (
     validate_template_placeholders,
 )
 from app.modules.doc_generator.schemas import DocumentGenerateRequest
+from app.modules.rules_engine.evaluator import istanbul_today
 from app.modules.rules_engine.service import RulesEngineService
 
 
@@ -416,7 +420,89 @@ class DocumentGeneratorService:
             mismatch_code="TEMPLATE_INTEGRITY_ERROR",
         )
 
-        app_date = payload.application_date or DateType.today()
+        app_date = payload.application_date or istanbul_today()
+        requires_dates = payload.template_key in (
+            "internship_application_form",
+            "erciyes_mandatory_internship_form",
+        )
+        if requires_dates and (
+            payload.start_date is None or payload.end_date is None or payload.work_days is None
+        ):
+            raise ApiError(
+                status_code=422,
+                code="DATES_REQUIRED",
+                message="Staj başlangıç tarihi, bitiş tarihi ve iş günü sayısı zorunludur.",
+            )
+
+        if (
+            payload.start_date is not None
+            and payload.end_date is not None
+            and payload.work_days is not None
+        ):
+            requested_mode = (
+                6
+                if (
+                    str(payload.weekly_work_days or "").strip() == "6"
+                    or (payload.workday_mode and "6" in payload.workday_mode)
+                )
+                else 5
+            )
+            calc = await AcademicCalendarService(self.db).calculate_dates(
+                CalculateDatesRequest(
+                    start_date=payload.start_date,
+                    target_work_days=payload.work_days,
+                    workday_mode=requested_mode,  # type: ignore[arg-type]
+                    period_id=payload.period_id,
+                    application_date=app_date,
+                )
+            )
+            if requested_mode == 6 and not calc.saturday_counted:
+                raise ApiError(
+                    status_code=422,
+                    code="SATURDAY_NOT_ALLOWED",
+                    message="Aktif kural setinde Cumartesi çalışması kapalı olduğu için 6 günlük düzen seçilemez.",
+                )
+            if calc.effective_start_date != payload.start_date:
+                raise ApiError(
+                    status_code=422,
+                    code="START_DATE_NOT_WORKDAY",
+                    message="Staj başlangıç tarihi hafta sonu veya resmî tatil olamaz.",
+                    details={
+                        "provided_start_date": payload.start_date.isoformat(),
+                        "expected_start_date": calc.effective_start_date.isoformat(),
+                        "expected_start_date_tr": format_tr_date(
+                            calc.effective_start_date.isoformat()
+                        ),
+                    },
+                )
+            if calc.end_date != payload.end_date or calc.counted_work_days != payload.work_days:
+                raise ApiError(
+                    status_code=422,
+                    code="WORK_DAYS_MISMATCH",
+                    message=(
+                        f"Girilen bitiş tarihi ({format_tr_date(payload.end_date.isoformat())}) "
+                        f"veya iş günü sayısı ({payload.work_days}) takvim hesabıyla uyuşmuyor; "
+                        f"beklenen bitiş: {format_tr_date(calc.end_date.isoformat())}."
+                    ),
+                    details={
+                        "expected_end_date": calc.end_date.isoformat(),
+                        "expected_end_date_tr": format_tr_date(calc.end_date.isoformat()),
+                        "expected_work_days": calc.counted_work_days,
+                        "provided_end_date": payload.end_date.isoformat(),
+                        "provided_work_days": payload.work_days,
+                    },
+                )
+            if calc.outside_official_window:
+                raise ApiError(
+                    status_code=422,
+                    code="DATE_OUTSIDE_PERIOD",
+                    message=(
+                        f"Seçilen staj tarihleri '{payload.period_id}' döneminin resmî "
+                        "staj penceresi dışındadır."
+                    ),
+                    details={"period_id": payload.period_id},
+                )
+
         weekly_days = (
             str(payload.weekly_work_days)
             if payload.weekly_work_days is not None
@@ -424,9 +510,9 @@ class DocumentGeneratorService:
         )
         has_prev_no = "☑" if not payload.has_previous_internship else "☐"
         has_prev_yes = "☑" if payload.has_previous_internship else "☐"
-        box_docs = "☑" if payload.checklist_docs_completed else "☐"
-        box_company = "☑" if payload.checklist_company_agreement else "☐"
-        box_engineer = "☑" if payload.checklist_engineer_present else "☐"
+        box_docs = "☑" if bool(payload.checklist_docs_completed) else "☐"
+        box_company = "☑" if bool(payload.checklist_company_agreement) else "☐"
+        box_engineer = "☑" if bool(payload.checklist_engineer_present) else "☐"
         box_resub = "☑" if payload.checklist_rejected_resubmission else "☐"
         box_same_co = "☑" if payload.checklist_same_company_approval else "☐"
 
@@ -441,8 +527,8 @@ class DocumentGeneratorService:
             "address": payload.address or "",
             "period_id": payload.period_id,
             "period_name": payload.period_name or "",
-            "start_date": payload.start_date.isoformat() if payload.start_date else "",
-            "end_date": payload.end_date.isoformat() if payload.end_date else "",
+            "start_date": format_tr_date(payload.start_date.isoformat()) if payload.start_date else "",
+            "end_date": format_tr_date(payload.end_date.isoformat()) if payload.end_date else "",
             "work_days": str(payload.work_days) if payload.work_days is not None else "",
             "workday_mode": payload.workday_mode or "",
             "weekly_work_days": weekly_days,
@@ -456,7 +542,7 @@ class DocumentGeneratorService:
             "supervisor_title": payload.supervisor_title or "",
             "supervisor_email": payload.supervisor_email or "",
             "supervisor_phone": payload.supervisor_phone or "",
-            "application_date": app_date.isoformat(),
+            "application_date": format_tr_date(app_date.isoformat()),
             "rule_version": active_rs.version_tag,
             "tc_kimlik_masked": payload.tc_kimlik_masked or "",
             "notes": payload.notes or "",
@@ -493,9 +579,9 @@ class DocumentGeneratorService:
                 values,
                 flags={
                     "has_previous_internship": payload.has_previous_internship,
-                    "checklist_docs_completed": payload.checklist_docs_completed,
-                    "checklist_company_agreement": payload.checklist_company_agreement,
-                    "checklist_engineer_present": payload.checklist_engineer_present,
+                    "checklist_docs_completed": bool(payload.checklist_docs_completed),
+                    "checklist_company_agreement": bool(payload.checklist_company_agreement),
+                    "checklist_engineer_present": bool(payload.checklist_engineer_present),
                     "checklist_rejected_resubmission": payload.checklist_rejected_resubmission,
                     "checklist_same_company_approval": payload.checklist_same_company_approval,
                 },
