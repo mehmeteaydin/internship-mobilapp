@@ -63,6 +63,11 @@ async def seed_dev_data(
     admin_password: str | None = None,
 ) -> dict[str, Any]:
     """Idempotently populate initial development admin, rules, aliases, calendar, and template."""
+    if settings.app_env.strip().lower() == "production":
+        raise RuntimeError(
+            "seed_dev_data cannot run when APP_ENV=production. "
+            "Use admin_auth.bootstrap for the initial admin and configure data via Admin Panel."
+        )
     root = _find_repo_root(repo_root)
     assets_dir = root / "assets"
     mock_dir = assets_dir / "mock_data"

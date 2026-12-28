@@ -202,3 +202,36 @@ async def test_seeded_app_answers_erciyes_assistant_questions_end_to_end(tmp_pat
             assert inj_resp.json()["status"] == "PROMPT_INJECTION_BLOCKED"
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_seed_dev_data_refuses_production_env(tmp_path: Path) -> None:
+    db_file = tmp_path / "seed_prod_guard.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_file}", future=True)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(RagBase.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    prod_settings = Settings(
+        _env_file=None,
+        app_env="production",
+        database_url=f"sqlite+aiosqlite:///{db_file}",
+        admin_jwt_secret="j" * 32,
+        hmac_active_kid="v1",
+        hmac_keys_json=json.dumps({"v1": "h" * 32}),
+        admin_refresh_cookie_secure=True,
+        cors_origins=["https://admin.erciyes.edu.tr"],
+    )
+
+    try:
+        async with session_factory() as session:
+            with pytest.raises(RuntimeError, match="production"):
+                await seed_dev_data(session, prod_settings, repo_root=REPO_ROOT)
+
+            admin_count = (await session.execute(select(func.count(AdminUser.id)))).scalar_one()
+            rule_count = (await session.execute(select(func.count(RuleSet.id)))).scalar_one()
+            assert admin_count == 0
+            assert rule_count == 0
+    finally:
+        await engine.dispose()
