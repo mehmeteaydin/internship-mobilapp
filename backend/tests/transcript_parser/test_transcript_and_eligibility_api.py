@@ -188,7 +188,9 @@ async def test_end_to_end_analyze_and_evaluate_issues_valid_document_authorizati
         active_rule_version="v3.1.0",
         requested_period_id="Y2_SUM",
     )
-    assert "Y1_SUM" in claims.eligible_period_ids
+    assert "Y1_SUM" not in claims.eligible_period_ids
+    assert "Y2_SEM" in claims.eligible_period_ids
+    assert "Y2_SUM" in claims.eligible_period_ids
     assert "Y1_SEM" not in claims.eligible_period_ids
 
     with pytest.raises(ApiError) as forbidden_period:
@@ -470,3 +472,220 @@ async def test_evaluate_returns_404_when_no_active_rule_set_published(
     )
     assert eval_resp.status_code == 404
     assert eval_resp.json()["code"] == "ACTIVE_RULE_SET_NOT_FOUND"
+
+
+@pytest.mark.asyncio
+async def test_t02_past_periods_excluded_for_4th_year_isg2_student(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "OBS Transkript Belgesi",
+            "Sınıfı: 4",
+            "6. Yarıyıl",
+            "YZ 310 İş Sağlığı ve Güvenliği II 2 CB",
+        ]
+    )
+    an = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("y4_isg2.pdf", pdf_bytes, "application/pdf")},
+        )
+    ).json()
+    assert an["parser_snapshot"]["current_class_year"] == 4
+    assert an["parser_snapshot"]["isg2"]["passed_academic_year_index"] == 3
+    assert an["parser_snapshot"]["isg2"]["passed_term"] == "SPRING"
+
+    ev_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": an["parser_snapshot"],
+            "confirmed_snapshot": an["parser_snapshot"],
+            "transcript_analysis_token": an["transcript_analysis_token"],
+            "student_confirmed": True,
+        },
+    )
+    assert ev_resp.status_code == 200
+    ev = ev_resp.json()
+    assert ev["overall_status"] == "ELIGIBLE"
+    assert ev["document_authorized"] is True
+    assert "Y3_SUM" not in ev["eligible_period_ids"]
+    assert "Y4_SEM" in ev["eligible_period_ids"]
+
+    by_id = {p["period_id"]: p for p in ev["periods"]}
+    assert by_id["Y3_SUM"]["status"] == "NOT_ELIGIBLE"
+    assert "geçmişte kaldı" in by_id["Y3_SUM"]["reason"]
+
+    claims = verify_document_authorization_token(
+        ev["document_authorization_token"],
+        keys=TEST_HMAC_KEYS,
+    )
+    assert "Y3_SUM" not in claims.eligible_period_ids
+    assert "Y4_SEM" in claims.eligible_period_ids
+
+
+@pytest.mark.asyncio
+async def test_t02_4th_year_with_only_y1_isg1_gets_no_eligible_periods_and_no_token(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "e-Devlet Barkodlu Transkript Belgesi",
+            "Sınıfı: 4",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 AA",
+        ]
+    )
+    an = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("y4_isg1.pdf", pdf_bytes, "application/pdf")},
+        )
+    ).json()
+
+    ev_resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": an["parser_snapshot"],
+            "confirmed_snapshot": an["parser_snapshot"],
+            "transcript_analysis_token": an["transcript_analysis_token"],
+            "student_confirmed": True,
+        },
+    )
+    assert ev_resp.status_code == 200
+    ev = ev_resp.json()
+    assert ev["eligible_period_ids"] == []
+    assert ev["overall_status"] == "NOT_ELIGIBLE"
+    assert ev["document_authorized"] is False
+    assert ev["document_authorization_token"] is None
+
+
+@pytest.mark.asyncio
+async def test_t02_same_class_year_closed_window_excluded_from_db_periods(
+    transcript_api_env,
+) -> None:
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    p_closed = await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": "Y4_SEM",
+            "academic_year": "2026-2027",
+            "academic_year_index": 4,
+            "period_type": "SEM",
+            "start_date": (today - timedelta(days=120)).isoformat(),
+            "end_date": (today - timedelta(days=10)).isoformat(),
+            "internship_start_date": (today - timedelta(days=90)).isoformat(),
+            "internship_end_date": (today - timedelta(days=5)).isoformat(),
+        },
+    )
+    assert p_closed.status_code == 201
+    p_open = await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": "Y4_SUM",
+            "academic_year": "2026-2027",
+            "academic_year_index": 4,
+            "period_type": "SUM",
+            "start_date": (today + timedelta(days=30)).isoformat(),
+            "end_date": (today + timedelta(days=120)).isoformat(),
+            "internship_start_date": (today + timedelta(days=35)).isoformat(),
+            "internship_end_date": (today + timedelta(days=100)).isoformat(),
+        },
+    )
+    assert p_open.status_code == 201
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "OBS Transkript Belgesi",
+            "Sınıfı: 4",
+            "6. Yarıyıl",
+            "YZ 310 İş Sağlığı ve Güvenliği II 2 CB",
+        ]
+    )
+    an = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("y4_closed.pdf", pdf_bytes, "application/pdf")},
+        )
+    ).json()
+
+    ev = (
+        await ac.post(
+            "/api/v1/eligibility/evaluate",
+            json={
+                "parser_snapshot": an["parser_snapshot"],
+                "confirmed_snapshot": an["parser_snapshot"],
+                "transcript_analysis_token": an["transcript_analysis_token"],
+                "student_confirmed": True,
+            },
+        )
+    ).json()
+    by_id = {p["period_id"]: p for p in ev["periods"]}
+    assert by_id["Y4_SEM"]["status"] == "NOT_ELIGIBLE"
+    assert "Y4_SEM" not in ev["eligible_period_ids"]
+    assert by_id["Y4_SUM"]["status"] == "ELIGIBLE"
+    assert "Y4_SUM" in ev["eligible_period_ids"]
+
+
+@pytest.mark.asyncio
+async def test_t02_target_periods_validation_rejects_over_20_and_bad_format(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+
+    pdf_bytes = _make_pdf_bytes(
+        [
+            "e-Devlet Barkodlu Transkript Belgesi",
+            "Sınıfı: 2",
+            "1. Yarıyıl",
+            "ISG101 İş Sağlığı ve Güvenliği I 2 AA",
+        ]
+    )
+    an = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("target_val.pdf", pdf_bytes, "application/pdf")},
+        )
+    ).json()
+
+    too_many = [f"Y{i}_SEM" for i in range(1, 11)] + [f"Y{i}_SUM" for i in range(1, 11)] + ["Y1_SEM"]
+    assert len(too_many) == 21
+    r_21 = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": an["parser_snapshot"],
+            "confirmed_snapshot": an["parser_snapshot"],
+            "transcript_analysis_token": an["transcript_analysis_token"],
+            "student_confirmed": True,
+            "target_periods": too_many,
+        },
+    )
+    assert r_21.status_code == 422
+
+    for bad in ("Y0_SEM", "Y11_SUM", "WINTER_2027"):
+        r_bad = await ac.post(
+            "/api/v1/eligibility/evaluate",
+            json={
+                "parser_snapshot": an["parser_snapshot"],
+                "confirmed_snapshot": an["parser_snapshot"],
+                "transcript_analysis_token": an["transcript_analysis_token"],
+                "student_confirmed": True,
+                "target_periods": [bad],
+            },
+        )
+        assert r_bad.status_code == 422, f"Expected 422 for {bad}, got {r_bad.status_code}"

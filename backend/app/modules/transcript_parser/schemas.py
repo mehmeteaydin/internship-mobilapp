@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+_TARGET_PERIOD_RE = re.compile(r"^Y([1-9]|10)_(SEM|SUM)$")
 
 from app.modules.rules_engine.schemas import (
     ActiveProfile,
@@ -60,7 +63,19 @@ class EligibilityEvaluateRequest(BaseModel):
     transcript_analysis_token: str = Field(min_length=10)
     student_confirmed: bool
     assume_in_progress_passed: bool = False
-    target_periods: list[str] | None = None
+    target_periods: list[str] | None = Field(default=None, max_length=20)
+
+    @field_validator("target_periods")
+    @classmethod
+    def _validate_target_periods(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        for item in value:
+            if not _TARGET_PERIOD_RE.match(item):
+                raise ValueError(
+                    f"Geçersiz dönem formatı: '{item}'. Beklenen biçim: Y1_SEM .. Y10_SUM."
+                )
+        return value
 
 
 class EligibilityEvaluateResponse(BaseModel):

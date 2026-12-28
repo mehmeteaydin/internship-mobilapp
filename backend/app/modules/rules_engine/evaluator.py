@@ -1,7 +1,15 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def istanbul_today() -> date:
+    """Return today's calendar date in Europe/Istanbul."""
+    return datetime.now(ISTANBUL_TZ).date()
 
 from app.modules.rules_engine.schemas import (
     ActiveProfile,
@@ -130,7 +138,8 @@ def evaluate_eligibility(
     student: StudentEligibilityInput,
 ) -> EligibilityEvaluationResult:
     """Run deterministic v3.1 internship eligibility rules without LLM or DB side effects."""
-    eval_date = student.evaluation_date or date.today()
+    eval_date = student.evaluation_date or istanbul_today()
+    closed_set = set(student.closed_period_ids)
     isg1 = student.isg1
     isg2 = student.isg2
     cat1 = classify_grade(isg1.grade if isg1 is not None else None)
@@ -299,6 +308,32 @@ def evaluate_eligibility(
                 )
             )
             continue
+
+        if student.exclude_past_periods:
+            if year_index < student.current_class_year:
+                evaluated_periods.append(
+                    PeriodEvaluation(
+                        period_id=period_id,
+                        academic_year_index=year_index,
+                        period_type=period_type,
+                        status="NOT_ELIGIBLE",
+                        max_count_info=0,
+                        reason="Bu dönem geçmişte kaldı.",
+                    )
+                )
+                continue
+            if year_index == student.current_class_year and period_id in closed_set:
+                evaluated_periods.append(
+                    PeriodEvaluation(
+                        period_id=period_id,
+                        academic_year_index=year_index,
+                        period_type=period_type,
+                        status="NOT_ELIGIBLE",
+                        max_count_info=0,
+                        reason="Bu dönemin staj penceresi sona ermiştir.",
+                    )
+                )
+                continue
 
         if is_review_profile:
             evaluated_periods.append(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import io
 import re
 from dataclasses import dataclass
+from datetime import date
 
 import pymupdf
 
@@ -184,6 +185,32 @@ def _has_term_header(text: str) -> bool:
         or _CLASS_TERM_RE.search(folded)
         or _ACADEMIC_YEAR_TERM_RE.search(folded)
     )
+
+
+_DOC_DATE_DMY_RE = re.compile(
+    r"(?:belge\s+tarihi|tarih|issue\s+date|date)\s*[:/\-]?\s*(\d{2})[./\-](\d{2})[./\-](20\d{2})"
+)
+_DOC_DATE_ISO_RE = re.compile(
+    r"(?:belge\s+tarihi|tarih|issue\s+date|date)\s*[:/\-]?\s*(20\d{2})-(\d{2})-(\d{2})"
+)
+
+
+def _extract_document_date(folded_lines: list[str], folded_full: str) -> date | None:
+    """Extract a labeled issue/document date from transcript text."""
+    for source in (*folded_lines, folded_full):
+        m_dmy = _DOC_DATE_DMY_RE.search(source)
+        if m_dmy is not None:
+            try:
+                return date(int(m_dmy.group(3)), int(m_dmy.group(2)), int(m_dmy.group(1)))
+            except ValueError:
+                continue
+        m_iso = _DOC_DATE_ISO_RE.search(source)
+        if m_iso is not None:
+            try:
+                return date(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)))
+            except ValueError:
+                continue
+    return None
 
 
 def _group_words_into_rows(
@@ -557,6 +584,7 @@ def parse_transcript_pdf(
     current_term: CourseTerm | None = None
     current_term_label: str | None = None
     observed_max_year: int | None = None
+    observed_max_calendar_year: int | None = None
 
     isg1_occurrences: list[_CourseOccurrence] = []
     isg2_occurrences: list[_CourseOccurrence] = []
@@ -597,6 +625,7 @@ def parse_transcript_pdf(
                 current_year_index = new_year
                 current_term = new_term
                 observed_max_year = max(observed_max_year or 1, current_year_index)
+                observed_max_calendar_year = max(observed_max_calendar_year or start_yr, start_yr)
 
         matched = _match_line_course(
             raw_line,
@@ -684,6 +713,31 @@ def parse_transcript_pdf(
     )
 
     warnings = [*isg1_warnings, *isg2_warnings]
+    doc_date = _extract_document_date(folded_lines, folded_full)
+    if class_year_confidence == "HIGH":
+        inconsistency_reason: str | None = None
+        if observed_max_year is not None and observed_max_year > class_year:
+            inconsistency_reason = (
+                f"Transkriptte yazan sınıf düzeyi ({class_year}) ile gözlenen en yüksek "
+                f"dönem yılı ({observed_max_year}) tutarsız görünüyor; lütfen sınıfınızı kontrol edin."
+            )
+        elif (
+            doc_date is not None
+            and min_calendar_year is not None
+            and observed_max_calendar_year is not None
+        ):
+            doc_acad_start = doc_date.year if doc_date.month >= 9 else doc_date.year - 1
+            expected_from_doc = max(1, min(10, doc_acad_start - min_calendar_year + 1))
+            if expected_from_doc != class_year and doc_acad_start >= observed_max_calendar_year:
+                inconsistency_reason = (
+                    f"Belge tarihi ({doc_date.strftime('%d.%m.%Y')}) ve son ders dönemine göre "
+                    f"hesaplanan sınıf ({expected_from_doc}) ile transkriptte yazan sınıf düzeyi "
+                    f"({class_year}) tutarsız görünüyor; lütfen sınıfınızı kontrol edin."
+                )
+        if inconsistency_reason is not None:
+            class_year_confidence = "MEDIUM"
+            snapshot.class_year_confidence = "MEDIUM"
+            warnings.append(inconsistency_reason)
     low_confidence_fields: list[str] = []
     if snapshot.class_year_confidence == "LOW":
         low_confidence_fields.append("current_class_year")
