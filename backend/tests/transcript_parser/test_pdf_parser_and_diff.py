@@ -345,3 +345,21 @@ def test_parse_edevlet_with_prep_year_bilingual_subrow_and_esd_g_marker() -> Non
     assert parsed.snapshot.isg2.grade == "FF"
     assert parsed.snapshot.isg2.passed_academic_year_index == 3
     assert parsed.snapshot.isg2.retake_detected is False
+
+
+def test_t02_class_year_inconsistency_downgrades_confidence_to_medium_without_mutating() -> None:
+    pdf_bytes = _make_digital_pdf(
+        [
+            "NOT DOKUM BELGESI (TRANSCRIPT) — https://www.turkiye.gov.tr/belge-dogrulama",
+            "Belge Tarihi: 15.12.2026",
+            "Sinifi / Donemi : 3. Sinif / 6 Donem",
+            "2023-2024 Guz Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+            "YZ 107 IS SAGLIGI VE GUVENLIGI I Z Tr. 2 0 2 AA 4.0",
+            "2025-2026 Bahar Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+            "YZ 310 IS SAGLIGI VE GUVENLIGI II Z Tr. 2 0 2 CB 3.0",
+        ]
+    )
+    parsed = parse_transcript_pdf(pdf_bytes)
+    assert parsed.snapshot.current_class_year == 3  # Never mutated automatically!
+    assert parsed.snapshot.class_year_confidence == "MEDIUM"
+    assert any("sınıf" in w.lower() and "tutarsız" in w.lower() for w in parsed.warnings)

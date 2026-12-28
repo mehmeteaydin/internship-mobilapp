@@ -7,7 +7,8 @@ from app.core.hmac_tokens import (
     issue_transcript_analysis_token,
     verify_transcript_analysis_token,
 )
-from app.modules.rules_engine.evaluator import evaluate_eligibility
+from app.modules.academic_calendar.service import AcademicCalendarService
+from app.modules.rules_engine.evaluator import evaluate_eligibility, istanbul_today
 from app.modules.rules_engine.schemas import (
     CourseRecordInput,
     RuleConfigV31,
@@ -111,13 +112,30 @@ class TranscriptEligibilityService:
         active_rs = await RulesEngineService(self.db).get_published_or_404()
         config = RuleConfigV31.model_validate(active_rs.config_json)
 
+        eval_date = istanbul_today()
+        current_class_year = payload.confirmed_snapshot.current_class_year
+        all_periods = await AcademicCalendarService(self.db).list_periods()
+        closed_period_ids: list[str] = []
+        for period_type in ("SEM", "SUM"):
+            matching = [
+                p
+                for p in all_periods
+                if p.academic_year_index == current_class_year
+                and p.period_type == period_type
+            ]
+            if matching and all(p.internship_end_date < eval_date for p in matching):
+                closed_period_ids.append(f"Y{current_class_year}_{period_type}")
+
         student_input = StudentEligibilityInput(
-            current_class_year=payload.confirmed_snapshot.current_class_year,
+            current_class_year=current_class_year,
             isg1=_to_course_record(payload.confirmed_snapshot.isg1),
             isg2=_to_course_record(payload.confirmed_snapshot.isg2),
             assume_in_progress_passed=payload.assume_in_progress_passed,
             only_internship_remaining=payload.confirmed_snapshot.only_internship_remaining,
             target_periods=payload.target_periods,
+            evaluation_date=eval_date,
+            exclude_past_periods=True,
+            closed_period_ids=closed_period_ids,
         )
         eval_result = evaluate_eligibility(config, student_input)
 
