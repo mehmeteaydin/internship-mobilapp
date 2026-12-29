@@ -425,3 +425,65 @@ async def test_rag_admin_endpoints_enforce_real_get_current_admin_and_record_aud
         assert len(rag_logs) == 1
         assert rag_logs[0].admin_id == admin.email
         assert rag_logs[0].entity_id == created["id"]
+
+
+@pytest.mark.asyncio
+async def test_t09_audit_logs_endpoint_requires_admin_and_supports_filters_and_pagination(
+    make_auth_app,
+) -> None:
+    from datetime import date, timedelta
+
+    build_app, new_client = make_auth_app
+    app, _, session_factory = build_app()
+    await _seed_admin(session_factory)
+    ac = new_client(app)
+
+    # No token -> 401
+    unauth = await ac.get("/api/v1/admin/audit-logs")
+    assert unauth.status_code == 401
+
+    # Login twice so we have >=2 admin.login entries
+    login1 = await ac.post(
+        "/api/v1/admin/auth/login",
+        json={"email": "komisyon@univ.edu.tr", "password": "Komisyon2026!"},
+    )
+    assert login1.status_code == 200
+    token = login1.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    login2 = await ac.post(
+        "/api/v1/admin/auth/login",
+        json={"email": "komisyon@univ.edu.tr", "password": "Komisyon2026!"},
+    )
+    assert login2.status_code == 200
+
+    # Filter by action + pagination
+    page = await ac.get(
+        "/api/v1/admin/audit-logs?action=admin.login&limit=1&offset=0",
+        headers=headers,
+    )
+    assert page.status_code == 200
+    assert int(page.headers["X-Total-Count"]) >= 2
+    items = page.json()
+    assert len(items) == 1
+    assert items[0]["action"] == "admin.login"
+    assert "created_at" in items[0]
+
+    # Date filter: future from_date returns empty
+    tomorrow = (date.today() + timedelta(days=2)).isoformat()
+    empty = await ac.get(
+        f"/api/v1/admin/audit-logs?from_date={tomorrow}",
+        headers=headers,
+    )
+    assert empty.status_code == 200
+    assert empty.json() == []
+    assert empty.headers["X-Total-Count"] == "0"
+
+    # Date filter: including today returns records
+    today_iso = date.today().isoformat()
+    today_resp = await ac.get(
+        f"/api/v1/admin/audit-logs?from_date={today_iso}&to_date={today_iso}",
+        headers=headers,
+    )
+    assert today_resp.status_code == 200
+    assert len(today_resp.json()) >= 2
