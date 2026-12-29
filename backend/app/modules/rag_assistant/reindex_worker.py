@@ -191,25 +191,36 @@ class RagReindexWorker:
 
             try:
                 sources = await repo.list_active_sources_for_scope(job.source_scope_json)
-                job.total_items = len(sources)
+                source_ids = [source.id for source in sources]
+                job.total_items = len(source_ids)
                 job.processed_items = 0
+                await session.commit()
                 total_chunks = 0
 
-                for idx, source in enumerate(sources, start=1):
+                for idx, source_id in enumerate(source_ids, start=1):
+                    source = await repo.get_source(source_id)
+                    if source is None:
+                        continue
                     total_chunks += await index_single_source(repo, source, self.embedder)
 
                     now = _utcnow()
+                    job = await repo.get_job(job_id)
+                    if job is None:
+                        raise ValueError(f"Job {job_id} not found")
                     job.processed_items = idx
                     job.heartbeat_at = now
                     job.lease_expires_at = now + timedelta(seconds=self.lease_seconds)
-                    await session.flush()
+                    await session.commit()
 
                 completed_at = _utcnow()
+                job = await repo.get_job(job_id)
+                if job is None:
+                    raise ValueError(f"Job {job_id} not found")
                 job.status = "SUCCEEDED"
                 job.completed_at = completed_at
                 job.heartbeat_at = completed_at
                 job.result_summary = {
-                    "indexed_sources": len(sources),
+                    "indexed_sources": len(source_ids),
                     "indexed_chunks": total_chunks,
                     "embedder": describe_embedder(self.embedder),
                 }
