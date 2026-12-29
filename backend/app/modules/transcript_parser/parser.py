@@ -150,23 +150,30 @@ def _normalize_code(code: str) -> str:
     return re.sub(r"[\s\-_]+", "", folded)
 
 
+_GENERIC_COURSE_ROW_RE = re.compile(
+    r"^(?:\*?\s*(?:[a-z]{2,5}\s?\d{3,4}|\d{5,7}_\d{4,6}))\b.*\b(?:aa|ba|bb|cb|cc|dc|dd|fd|ff|dz|gr|mu|et|g|devam)\b"
+)
+
+
 def _detect_source_format(folded_full_text: str) -> TranscriptSourceFormat:
     if any(
         marker in folded_full_text
         for marker in ("e-devlet", "yuksekogretim kurulu", "barkod", "belge dogrulama", "turkiye.gov.tr")
     ):
         return "E_DEVLET"
-    if any(
-        marker in folded_full_text
-        for marker in (
-            "ogrenci bilgi sistemi",
-            "obisis",
-            "obs",
-            "bd.erciyes.edu.tr",
-            "not dokum",
-            "transkript",
-            "transcript",
+    if (
+        any(
+            marker in folded_full_text
+            for marker in (
+                "ogrenci bilgi sistemi",
+                "obisis",
+                "bd.erciyes.edu.tr",
+                "not dokum",
+                "transkript",
+                "transcript",
+            )
         )
+        or re.search(r"\bobs\b", folded_full_text) is not None
     ):
         return "OBS"
     return "UNKNOWN"
@@ -588,8 +595,11 @@ def parse_transcript_pdf(
 
     isg1_occurrences: list[_CourseOccurrence] = []
     isg2_occurrences: list[_CourseOccurrence] = []
+    has_generic_course_row = False
 
     for idx, (raw_line, folded_line) in enumerate(zip(raw_lines, folded_lines)):
+        if not has_generic_course_row and _GENERIC_COURSE_ROW_RE.search(folded_line.strip()):
+            has_generic_course_row = True
         sem_match = _SEMESTER_NUM_RE.search(folded_line)
         class_term_match = _CLASS_TERM_RE.search(folded_line)
         acad_term_match = _ACADEMIC_YEAR_TERM_RE.search(folded_line)
@@ -683,6 +693,17 @@ def parse_transcript_pdf(
             sequence_order=idx,
         )
         target_list.append(occ)
+
+    has_any_course_row = has_generic_course_row or bool(isg1_occurrences or isg2_occurrences)
+    if source_format == "UNKNOWN" and not has_any_course_row:
+        raise ApiError(
+            status_code=422,
+            code="NOT_A_TRANSCRIPT",
+            message=(
+                "Bu dosya geçerli bir transkript belgesine benzemiyor. "
+                "Lütfen e-Devlet veya OBİSİS üzerinden indirdiğiniz dijital transkript PDF'ini yükleyin."
+            ),
+        )
 
     class_year: int | None = None
     class_year_confidence: ConfidenceLevel = "LOW"
