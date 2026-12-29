@@ -19,6 +19,7 @@ from app.modules.transcript_parser.schemas import (
 )
 
 DEFAULT_MAX_UPLOAD_BYTES = 5_242_880
+DEFAULT_MAX_PDF_PAGES = 20
 
 _DEFAULT_ALIASES: tuple[CourseAliasMatch, ...] = (
     CourseAliasMatch(
@@ -538,6 +539,7 @@ def parse_transcript_pdf(
     *,
     aliases: list[CourseAliasMatch] | None = None,
     max_bytes: int = DEFAULT_MAX_UPLOAD_BYTES,
+    max_pages: int = DEFAULT_MAX_PDF_PAGES,
 ) -> ParsedTranscriptResult:
     """Parse a digital e-Devlet/OBS PDF transcript strictly in RAM without OCR or disk writes."""
     if not pdf_bytes:
@@ -562,7 +564,16 @@ def parse_transcript_pdf(
 
     try:
         with pymupdf.open(stream=io.BytesIO(pdf_bytes), filetype="pdf") as doc:
+            if doc.page_count > max_pages:
+                raise ApiError(
+                    status_code=422,
+                    code="PDF_TOO_MANY_PAGES",
+                    message=f"PDF dosyası en fazla {max_pages} sayfa olabilir.",
+                    details={"max_pages": max_pages, "page_count": doc.page_count},
+                )
             raw_lines, full_text = _extract_structured_lines(doc)
+    except ApiError:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise ApiError(
             status_code=415,

@@ -4,8 +4,27 @@ import asyncio
 import hmac
 import re
 import uuid
+import weakref
 from datetime import date as DateType
 from pathlib import Path
+
+_LIBREOFFICE_SEMAPHORES: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[int, asyncio.Semaphore]
+] = weakref.WeakKeyDictionary()
+
+
+def _get_libreoffice_semaphore(limit: int) -> asyncio.Semaphore:
+    effective_limit = max(1, limit)
+    loop = asyncio.get_running_loop()
+    per_loop = _LIBREOFFICE_SEMAPHORES.get(loop)
+    if per_loop is None:
+        per_loop = {}
+        _LIBREOFFICE_SEMAPHORES[loop] = per_loop
+    sem = per_loop.get(effective_limit)
+    if sem is None:
+        sem = asyncio.Semaphore(effective_limit)
+        per_loop[effective_limit] = sem
+    return sem
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -574,7 +593,8 @@ class DocumentGeneratorService:
                     code="TEMPLATE_FORMAT_UNSUPPORTED",
                     message="Bu resmî şablon yalnızca PDF çıktısı desteklemektedir.",
                 )
-            pdf_bytes = render_erciyes_control_pdf_bytes(
+            pdf_bytes = await asyncio.to_thread(
+                render_erciyes_control_pdf_bytes,
                 template_bytes,
                 values,
                 flags={
@@ -588,15 +608,32 @@ class DocumentGeneratorService:
             )
             return pdf_bytes, "application/pdf", f"{file_stem}.pdf"
 
-        docx_bytes = render_docx_bytes(template_bytes, values)
+        docx_bytes = await asyncio.to_thread(render_docx_bytes, template_bytes, values)
 
         if payload.output_format == "pdf":
-            pdf_bytes = await asyncio.to_thread(
-                convert_docx_bytes_to_pdf_tmpfs,
-                docx_bytes,
-                tmpfs_dir=self.settings.tmpfs_dir,
-                timeout_seconds=self.settings.libreoffice_timeout_seconds,
-            )
+            sem = _get_libreoffice_semaphore(self.settings.libreoffice_max_concurrency)
+            try:
+                await asyncio.wait_for(
+                    sem.acquire(),
+                    timeout=self.settings.libreoffice_queue_timeout_seconds,
+                )
+            except TimeoutError as exc:
+                raise ApiError(
+                    status_code=503,
+                    code="SERVICE_BUSY",
+                    message="Belge dönüştürme kuyruğu şu anda yoğun. Lütfen kısa süre sonra tekrar deneyin.",
+                    details={"retry_after_seconds": 5},
+                    headers={"Retry-After": "5"},
+                ) from exc
+            try:
+                pdf_bytes = await asyncio.to_thread(
+                    convert_docx_bytes_to_pdf_tmpfs,
+                    docx_bytes,
+                    tmpfs_dir=self.settings.tmpfs_dir,
+                    timeout_seconds=self.settings.libreoffice_timeout_seconds,
+                )
+            finally:
+                sem.release()
             return pdf_bytes, "application/pdf", f"{file_stem}.pdf"
 
         return (
