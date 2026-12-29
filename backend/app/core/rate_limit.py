@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import math
 import threading
 import time
@@ -98,83 +99,129 @@ class InMemoryRateLimiter:
             self._checks_since_evict = 0
 
 
+IPNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
+
+
+def _parse_trusted_proxies(raw_entries: Iterable[str]) -> tuple[IPNetwork, ...]:
+    networks: list[IPNetwork] = []
+    for raw in raw_entries:
+        entry = raw.strip()
+        if not entry:
+            continue
+        networks.append(ipaddress.ip_network(entry, strict=False))
+    return tuple(networks)
+
+
+def _is_trusted_ip(ip_str: str, trusted_networks: tuple[IPNetwork, ...]) -> bool:
+    if not ip_str or not trusted_networks:
+        return False
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    return any(addr in net for net in trusted_networks)
+
+
 def _extract_client_ip(
     request: Request,
-    trusted_proxy_ips: frozenset[str] = frozenset(),
+    trusted_networks: tuple[IPNetwork, ...] = (),
 ) -> str:
     peer_ip = request.client.host if (request.client and request.client.host) else ""
-    if peer_ip and peer_ip in trusted_proxy_ips:
+    if peer_ip and _is_trusted_ip(peer_ip, trusted_networks):
         forwarded_for = request.headers.get("X-Forwarded-For")
         if forwarded_for:
-            first = forwarded_for.split(",")[0].strip()
-            if first:
-                return first
+            candidates = [part.strip() for part in forwarded_for.split(",") if part.strip()]
+            first_valid: str | None = None
+            for candidate in reversed(candidates):
+                try:
+                    addr = ipaddress.ip_address(candidate)
+                except ValueError:
+                    continue
+                canonical = str(addr)
+                if first_valid is None:
+                    first_valid = canonical
+                if not any(addr in net for net in trusted_networks):
+                    return canonical
+            if first_valid is not None:
+                return first_valid
     if peer_ip:
         return peer_ip
     return "unknown"
 
 
 _LOGIN_PATH = "/api/v1/admin/auth/login"
+_ADMIN_PREFIX = "/api/v1/admin/"
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
-    """Per-IP sliding-window rate-limit middleware emitting ErrorEnvelope on 429."""
+    """Per-IP sliding-window rate-limit middleware with separate buckets."""
 
     def __init__(
         self,
         app: ASGIApp,
         *,
         limiter: InMemoryRateLimiter,
+        public_get_limiter: InMemoryRateLimiter | None = None,
+        admin_limiter: InMemoryRateLimiter | None = None,
         login_limiter: InMemoryRateLimiter | None = None,
         trusted_proxy_ips: Iterable[str] = (),
         enabled: bool = True,
     ) -> None:
         super().__init__(app)
         self.limiter = limiter
+        self.public_get_limiter = public_get_limiter or limiter
+        self.admin_limiter = admin_limiter or limiter
         self.login_limiter = login_limiter
-        self.trusted_proxy_ips = frozenset(ip.strip() for ip in trusted_proxy_ips if ip.strip())
+        self.trusted_networks = _parse_trusted_proxies(trusted_proxy_ips)
         self.enabled = enabled
+
+    def _too_many_response(
+        self,
+        request: Request,
+        result: RateLimitResult,
+        message: str,
+    ) -> Response:
+        return build_error_response(
+            request,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            code="RATE_LIMIT_EXCEEDED",
+            message=message,
+            details={"retry_after_seconds": result.retry_after},
+            headers={
+                "Retry-After": str(result.retry_after),
+                "X-RateLimit-Limit": str(result.limit),
+                "X-RateLimit-Remaining": "0",
+            },
+        )
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if not self.enabled or request.method == "OPTIONS" or request.url.path == "/health":
             return await call_next(request)
 
-        client_key = _extract_client_ip(request, self.trusted_proxy_ips)
+        client_ip = _extract_client_ip(request, self.trusted_networks)
+        path = request.url.path
+        method = request.method.upper()
 
-        if (
-            self.login_limiter is not None
-            and request.method == "POST"
-            and request.url.path == _LOGIN_PATH
-        ):
-            login_result = self.login_limiter.check(f"login:{client_key}")
-            if not login_result.allowed:
-                return build_error_response(
-                    request,
-                    status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                    code="RATE_LIMIT_EXCEEDED",
-                    message="Çok fazla giriş denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin.",
-                    details={"retry_after_seconds": login_result.retry_after},
-                    headers={
-                        "Retry-After": str(login_result.retry_after),
-                        "X-RateLimit-Limit": str(login_result.limit),
-                        "X-RateLimit-Remaining": "0",
-                    },
-                )
+        if method == "POST" and path == _LOGIN_PATH and self.login_limiter is not None:
+            chosen_limiter = self.login_limiter
+            bucket_key = f"login:{client_ip}"
+            err_msg = "Çok fazla giriş denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin."
+        elif path.startswith(_ADMIN_PREFIX) or path == _ADMIN_PREFIX.rstrip("/"):
+            chosen_limiter = self.admin_limiter
+            bucket_key = f"admin:{client_ip}"
+            err_msg = "Admin istek sınırı aşıldı. Lütfen kısa süre sonra tekrar deneyin."
+        elif method in ("GET", "HEAD"):
+            chosen_limiter = self.public_get_limiter
+            bucket_key = f"public_get:{client_ip}"
+            err_msg = "Çok fazla istek gönderildi. Lütfen kısa süre sonra tekrar deneyin."
+        else:
+            chosen_limiter = self.limiter
+            bucket_key = f"public_post:{client_ip}"
+            err_msg = "Çok fazla istek gönderildi. Lütfen kısa süre sonra tekrar deneyin."
 
-        result = self.limiter.check(client_key)
+        result = chosen_limiter.check(bucket_key)
         if not result.allowed:
-            return build_error_response(
-                request,
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                code="RATE_LIMIT_EXCEEDED",
-                message="Çok fazla istek gönderildi. Lütfen kısa süre sonra tekrar deneyin.",
-                details={"retry_after_seconds": result.retry_after},
-                headers={
-                    "Retry-After": str(result.retry_after),
-                    "X-RateLimit-Limit": str(result.limit),
-                    "X-RateLimit-Remaining": "0",
-                },
-            )
+            return self._too_many_response(request, result, err_msg)
 
         response = await call_next(request)
         response.headers["X-RateLimit-Limit"] = str(result.limit)
