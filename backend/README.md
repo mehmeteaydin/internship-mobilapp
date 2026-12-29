@@ -102,6 +102,25 @@ BOOTSTRAP_ADMIN_PASSWORD='StrongPassword123!' \
 CONFIRM_RESTORE=yes ./scripts/backup_restore_db.sh restore ./backups/staj_yardimcisi_YYYYMMDD_HHMMSSZ.dump
 ```
 
+Geri yükleme sonrası satır sayısı doğrulaması için örnek kontrol sorgusu (`rule_sets`, `document_templates`, `rag_sources`, `rag_documents`, `calendar_days`):
+```bash
+psql "$DATABASE_URL" -c "
+  SELECT 'rule_sets' AS tbl, COUNT(*) FROM rule_sets
+  UNION ALL SELECT 'document_templates', COUNT(*) FROM document_templates
+  UNION ALL SELECT 'rag_sources', COUNT(*) FROM rag_sources
+  UNION ALL SELECT 'rag_documents', COUNT(*) FROM rag_documents
+  UNION ALL SELECT 'calendar_days', COUNT(*) FROM calendar_days;"
+```
+> *Not (2026-12-29):* Yerel geliştirme ortamında Docker daemon ve `pg_dump`/`pg_restore`/`psql` araçları çalışmadığı için canlı PostgreSQL geri yükleme tatbikatı bu makinede çalıştırılamadı; PostgreSQL/Docker erişimi olan sunucuda veya CI ortamında yukarıdaki komutlarla doğrulayıp çıktıyı bu bölüme ekleyin.
+
+### Bağımlılık Kilidi ve Kod Kalitesi Araçları
+- `requirements.lock`: `requirements.txt` içindeki çalışma zamanı paketlerinin sabitlenmiş (pinned) sürümlerini içerir.
+- `ruff` ve `mypy` ayarları [pyproject.toml](pyproject.toml) içinde tanımlıdır (`requirements-dev.txt` üzerinden kurulur):
+  ```bash
+  ruff check app scripts tests
+  mypy app
+  ```
+
 ---
 
 ## 4. Mimari ve Modül Haritası

@@ -45,6 +45,76 @@ _EXTRA_ERCIYES_ALIASES: tuple[dict[str, str], ...] = (
     },
 )
 
+# Official 2027 holiday dates verified against Diyanet İşleri Başkanlığı & Resmî Gazete.
+# Dates already present in assets/mock_data/calendar_days.json (e.g. 2027-03-08, 2027-05-19)
+# are skipped automatically by the uniqueness check on CalendarDay.date.
+_EXTRA_2027_HOLIDAYS: tuple[dict[str, Any], ...] = (
+    {
+        "date": "2027-03-09",
+        "name": "Ramazan Bayramı 1. Günü",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": False,
+        "is_workday_override": False,
+        "source": "Diyanet 2027 / Resmî Gazete",
+    },
+    {
+        "date": "2027-03-10",
+        "name": "Ramazan Bayramı 2. Günü",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": False,
+        "is_workday_override": False,
+        "source": "Diyanet 2027 / Resmî Gazete",
+    },
+    {
+        "date": "2027-03-11",
+        "name": "Ramazan Bayramı 3. Günü",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": False,
+        "is_workday_override": False,
+        "source": "Diyanet 2027 / Resmî Gazete",
+    },
+    {
+        "date": "2027-05-01",
+        "name": "Emek ve Dayanışma Günü",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": False,
+        "is_workday_override": False,
+        "source": "Resmî Gazete",
+    },
+    {
+        "date": "2027-05-15",
+        "name": "Kurban Bayramı Arifesi",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": True,
+        "is_workday_override": False,
+        "source": "Diyanet 2027 / Resmî Gazete",
+    },
+    {
+        "date": "2027-05-16",
+        "name": "Kurban Bayramı 1. Günü",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": False,
+        "is_workday_override": False,
+        "source": "Diyanet 2027 / Resmî Gazete",
+    },
+    {
+        "date": "2027-05-17",
+        "name": "Kurban Bayramı 2. Günü",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": False,
+        "is_workday_override": False,
+        "source": "Diyanet 2027 / Resmî Gazete",
+    },
+    {
+        "date": "2027-05-18",
+        "name": "Kurban Bayramı 3. Günü",
+        "day_type": "PUBLIC_HOLIDAY",
+        "is_half_day": False,
+        "is_workday_override": False,
+        "source": "Diyanet 2027 / Resmî Gazete",
+    },
+)
+
 
 def _find_repo_root(explicit_root: Path | None = None) -> Path:
     if explicit_root is not None:
@@ -185,29 +255,33 @@ async def seed_dev_data(
             await session.commit()
     summary["periods_added"] = periods_added
 
-    # 4. Calendar Days
+    # 4. Calendar Days (mock fixture + verified 2027 religious/official holidays)
+    calendar_items: list[dict[str, Any]] = []
     calendar_fixture = mock_dir / "calendar_days.json"
-    days_added = 0
     if calendar_fixture.is_file():
-        for item in json.loads(calendar_fixture.read_text(encoding="utf-8")):
-            day_date = date.fromisoformat(str(item["date"]))
-            if (
-                await session.execute(select(CalendarDay).where(CalendarDay.date == day_date))
-            ).scalar_one_or_none() is None:
-                session.add(
-                    CalendarDay(
-                        id=str(item.get("id") or uuid.uuid4()),
-                        date=day_date,
-                        name=str(item["name"]).strip(),
-                        day_type=str(item["day_type"]).strip(),
-                        is_half_day=bool(item.get("is_half_day", False)),
-                        is_workday_override=bool(item.get("is_workday_override", False)),
-                        source=str(item.get("source") or "Dev Seed").strip(),
-                    )
+        calendar_items.extend(json.loads(calendar_fixture.read_text(encoding="utf-8")))
+    calendar_items.extend(_EXTRA_2027_HOLIDAYS)
+
+    days_added = 0
+    for item in calendar_items:
+        day_date = date.fromisoformat(str(item["date"]))
+        if (
+            await session.execute(select(CalendarDay).where(CalendarDay.date == day_date))
+        ).scalar_one_or_none() is None:
+            session.add(
+                CalendarDay(
+                    id=str(item.get("id") or uuid.uuid4()),
+                    date=day_date,
+                    name=str(item["name"]).strip(),
+                    day_type=str(item["day_type"]).strip(),
+                    is_half_day=bool(item.get("is_half_day", False)),
+                    is_workday_override=bool(item.get("is_workday_override", False)),
+                    source=str(item.get("source") or "Dev Seed").strip(),
                 )
-                days_added += 1
-        if days_added:
-            await session.commit()
+            )
+            days_added += 1
+    if days_added:
+        await session.commit()
     summary["calendar_days_added"] = days_added
 
     # 5. Active Official Erciyes Templates

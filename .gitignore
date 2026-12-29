@@ -1,6 +1,7 @@
 # Miscellaneous
 *.class
 *.lock
+!backend/requirements.lock
 *.log
 *.pyc
 *.swp

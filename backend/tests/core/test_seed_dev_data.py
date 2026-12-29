@@ -57,7 +57,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert first["rule_set_seeded"] is True
         assert first["aliases_added"] >= 6
         assert first["periods_added"] == 9
-        assert first["calendar_days_added"] == 8
+        assert first["calendar_days_added"] == 16
         assert first["template_activated"] is True
         assert first["templates_activated"] == 15
         assert first["rag_sources_added"] == 4
@@ -103,7 +103,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert rs_cnt == 1
         assert alias_cnt >= 6
         assert period_cnt == 9
-        assert day_cnt == 8
+        assert day_cnt == 16
         assert tpl_cnt == 15
         assert rag_src_cnt == 4
         assert rag_doc_cnt > 0

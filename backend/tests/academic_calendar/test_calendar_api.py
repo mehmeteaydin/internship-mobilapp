@@ -408,3 +408,100 @@ async def test_public_academic_periods_and_calendar_days_endpoints(calendar_api_
     assert days_resp.status_code == 200
     assert len(days_resp.json()) == 1
     assert days_resp.json()[0]["date"] == "2027-07-15"
+
+
+@pytest.mark.asyncio
+async def test_calculate_dates_excludes_seeded_2027_ramazan_and_kurban_bayrami(
+    calendar_api_env,
+    tmp_path: Path,
+) -> None:
+    from datetime import date
+
+    from app.core.config import Settings
+    from app.modules.academic_calendar.schemas import CalculateDatesRequest
+    from app.modules.academic_calendar.service import AcademicCalendarService
+    from scripts.seed_dev_data import seed_dev_data
+
+    _, session_factory, _ = calendar_api_env
+    settings = Settings(
+        database_url="sqlite+aiosqlite:///:memory:",
+        templates_storage_dir=str(tmp_path / "templates"),
+        hmac_keys_json=json.dumps({"v1": "t10-test-hmac-secret-key-min-32-bytes!"}),
+    )
+
+    async with session_factory() as session:
+        await seed_dev_data(
+            session,
+            settings,
+            repo_root=REPO_ROOT,
+            admin_email="t10.seed@erciyes.edu.tr",
+            admin_password="StrongSeedPassword123!",
+        )
+
+        service = AcademicCalendarService(session)
+
+        # Ramazan Bayramı 2027: Arefe 2027-03-08 (Mon, half-day override counted),
+        # 1..3. Gün 2027-03-09..11 (Tue..Thu, excluded).
+        # Mon 8 + Fri 12 + Mon 15 + Tue 16 + Wed 17 = 5 workdays.
+        ramazan = await service.calculate_dates(
+            CalculateDatesRequest(start_date=date(2027, 3, 8), target_work_days=5, workday_mode=5)
+        )
+        ramazan_excluded = {item.date for item in ramazan.excluded_holidays}
+        assert {date(2027, 3, 9), date(2027, 3, 10), date(2027, 3, 11)}.issubset(ramazan_excluded)
+        assert ramazan.end_date == date(2027, 3, 17)
+
+        # Kurban Bayramı 2027: Arefe 2027-05-15 (Sat), 1. Gün 2027-05-16 (Sun),
+        # 2..3. Gün 2027-05-17..18 (Mon..Tue, excluded), 4. Gün / 19 Mayıs 2027-05-19 (Wed, excluded).
+        # Fri 14 + Thu 20 + Fri 21 + Mon 24 + Tue 25 = 5 workdays.
+        kurban = await service.calculate_dates(
+            CalculateDatesRequest(start_date=date(2027, 5, 14), target_work_days=5, workday_mode=5)
+        )
+        kurban_excluded = {item.date for item in kurban.excluded_holidays}
+        assert {date(2027, 5, 17), date(2027, 5, 18), date(2027, 5, 19)}.issubset(kurban_excluded)
+        assert kurban.end_date == date(2027, 5, 25)
+
+
+@pytest.mark.asyncio
+async def test_calculate_dates_horizon_covers_730_days(
+    calendar_api_env,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from datetime import date
+
+    from app.modules.academic_calendar import service as calendar_service_module
+    from app.modules.academic_calendar.models import CalendarDay
+    from app.modules.academic_calendar.schemas import CalculateDatesRequest
+    from app.modules.academic_calendar.service import AcademicCalendarService
+
+    _, session_factory, _ = calendar_api_env
+    far_holiday = date(2027, 5, 17)  # 441 days after 2026-03-02 (> 400, <= 730)
+
+    captured_holidays: list[date] = []
+    real_calculate = calendar_service_module.calculate_internship_dates
+
+    def _spy_calculate(*args, **kwargs):
+        captured_holidays.extend(entry.date for entry in (kwargs.get("holidays") or []))
+        return real_calculate(*args, **kwargs)
+
+    monkeypatch.setattr(calendar_service_module, "calculate_internship_dates", _spy_calculate)
+
+    async with session_factory() as session:
+        session.add(
+            CalendarDay(
+                id="cal-horizon-test",
+                date=far_holiday,
+                name="Kurban Bayramı 2. Günü",
+                day_type="PUBLIC_HOLIDAY",
+                is_half_day=False,
+                is_workday_override=False,
+                source="Diyanet 2027 / Resmî Gazete",
+            )
+        )
+        await session.commit()
+
+        service = AcademicCalendarService(session)
+        await service.calculate_dates(
+            CalculateDatesRequest(start_date=date(2026, 3, 2), target_work_days=20, workday_mode=5)
+        )
+
+    assert far_holiday in captured_holidays

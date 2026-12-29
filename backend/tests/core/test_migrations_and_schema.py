@@ -222,3 +222,18 @@ def test_alembic_upgrade_downgrade_and_partial_unique_constraints(tmp_path: Path
         assert EXPECTED_ALL_TABLES.issubset(recreated)
     finally:
         sync_engine_reapply.dispose()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_engine_enables_foreign_keys_pragma() -> None:
+    from sqlalchemy import text
+
+    from app.core.database import create_async_engine_for_url
+
+    engine = create_async_engine_for_url("sqlite+aiosqlite:///:memory:")
+    try:
+        async with engine.connect() as conn:
+            result = await conn.execute(text("PRAGMA foreign_keys"))
+            assert result.scalar_one() == 1
+    finally:
+        await engine.dispose()
