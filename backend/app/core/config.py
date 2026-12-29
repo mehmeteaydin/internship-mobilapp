@@ -42,6 +42,8 @@ class Settings(BaseSettings):
 
     rate_limit_enabled: bool = True
     rate_limit_requests_per_minute: int = 60
+    rate_limit_public_get_requests_per_minute: int = 300
+    admin_rate_limit_requests_per_minute: int = 120
     login_rate_limit_requests_per_minute: int = 10
     trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
     max_upload_bytes: int = 5_242_880

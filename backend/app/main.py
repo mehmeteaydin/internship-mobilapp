@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -36,6 +37,8 @@ def create_app(
     settings: Settings | None = None,
     *,
     rate_limiter: InMemoryRateLimiter | None = None,
+    public_get_rate_limiter: InMemoryRateLimiter | None = None,
+    admin_rate_limiter: InMemoryRateLimiter | None = None,
     login_rate_limiter: InMemoryRateLimiter | None = None,
 ) -> FastAPI:
     effective_settings = settings or get_settings()
@@ -77,8 +80,24 @@ def create_app(
     )
     app.state.settings = effective_settings
 
+    if (
+        effective_settings.app_env.strip().lower() == "production"
+        and not effective_settings.trusted_proxy_ips
+    ):
+        logging.getLogger("app.core.rate_limit").warning(
+            "TRUSTED_PROXY_IPS is empty in production; all proxied clients may share one rate-limit IP."
+        )
+
     limiter = rate_limiter or InMemoryRateLimiter(
         max_requests=effective_settings.rate_limit_requests_per_minute,
+        window_seconds=60,
+    )
+    public_get_limiter = public_get_rate_limiter or InMemoryRateLimiter(
+        max_requests=effective_settings.rate_limit_public_get_requests_per_minute,
+        window_seconds=60,
+    )
+    admin_limiter = admin_rate_limiter or InMemoryRateLimiter(
+        max_requests=effective_settings.admin_rate_limit_requests_per_minute,
         window_seconds=60,
     )
     login_limiter = login_rate_limiter or InMemoryRateLimiter(
@@ -91,6 +110,8 @@ def create_app(
     app.add_middleware(
         RateLimitMiddleware,
         limiter=limiter,
+        public_get_limiter=public_get_limiter,
+        admin_limiter=admin_limiter,
         login_limiter=login_limiter,
         trusted_proxy_ips=effective_settings.trusted_proxy_ips,
         enabled=effective_settings.rate_limit_enabled,

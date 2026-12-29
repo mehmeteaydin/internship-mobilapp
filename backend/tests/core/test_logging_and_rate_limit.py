@@ -89,6 +89,7 @@ async def test_rate_limit_middleware_returns_429_and_exempts_health(make_client)
     client, _, _ = await make_client(
         rate_limit_enabled=True,
         max_requests=2,
+        public_get_max_requests=2,
         trusted_proxy_ips=["127.0.0.1"],
         clock=lambda: now[0],
         extra_routes=_add_ping,
@@ -152,6 +153,7 @@ async def test_untrusted_client_cannot_bypass_rate_limit_with_spoofed_xff(make_c
     client, _, _ = await make_client(
         rate_limit_enabled=True,
         max_requests=2,
+        public_get_max_requests=2,
         trusted_proxy_ips=[],
         clock=lambda: now[0],
         extra_routes=_add_ping,
@@ -184,3 +186,93 @@ async def test_login_endpoint_uses_stricter_rate_limit(make_client) -> None:
     assert a3.status_code == 429
     assert a3.json()["code"] == "RATE_LIMIT_EXCEEDED"
     assert a3.headers["Retry-After"] == "60"
+
+
+@pytest.mark.asyncio
+async def test_t05_xff_right_to_left_with_cidr_blocks_spoofed_leftmost_ip(make_client) -> None:
+    now = [400.0]
+
+    def _add_ping(app: FastAPI) -> None:
+        @app.get("/_test/ping")
+        async def _ping():
+            return {"ok": True}
+
+    client, _, _ = await make_client(
+        rate_limit_enabled=True,
+        max_requests=2,
+        public_get_max_requests=2,
+        trusted_proxy_ips=["127.0.0.0/8", "172.16.0.0/12"],
+        clock=lambda: now[0],
+        extra_routes=_add_ping,
+    )
+
+    # Spoofed leftmost IPs must NOT bypass rate limit for real IP 198.51.100.7
+    r1 = await client.get("/_test/ping", headers={"X-Forwarded-For": "1.1.1.1, 198.51.100.7, 172.18.0.5"})
+    r2 = await client.get("/_test/ping", headers={"X-Forwarded-For": "2.2.2.2, 198.51.100.7, 172.18.0.5"})
+    r3 = await client.get("/_test/ping", headers={"X-Forwarded-For": "3.3.3.3, 198.51.100.7, 172.18.0.5"})
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r3.status_code == 429
+    assert r3.headers["Retry-After"] == "60"
+
+    # A different real client IP behind the same proxy must NOT share the exhausted bucket
+    other = await client.get("/_test/ping", headers={"X-Forwarded-For": "1.1.1.1, 198.51.100.8, 172.18.0.5"})
+    assert other.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_t05_public_traffic_exhaustion_never_blocks_admin_login_or_refresh(make_client) -> None:
+    now = [600.0]
+    client, _, _ = await make_client(
+        rate_limit_enabled=True,
+        max_requests=5,
+        login_max_requests=10,
+        clock=lambda: now[0],
+    )
+
+    # Exhaust public GET & POST buckets with >100 requests from the same IP
+    for _ in range(55):
+        await client.get("/api/v1/academic-periods")
+    for _ in range(50):
+        await client.post("/api/v1/assistant/ask", json={"question": "test sorusu"})
+
+    # Admin login and refresh must STILL not return 429
+    login_resp = await client.post(
+        "/api/v1/admin/auth/login",
+        json={"email": "nobody@example.com", "password": "wrong-password"},
+    )
+    assert login_resp.status_code == 401
+    refresh_resp = await client.post(
+        "/api/v1/admin/auth/refresh",
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert refresh_resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_t05_public_get_and_expensive_post_use_separate_buckets(make_client) -> None:
+    now = [700.0]
+
+    def _add_routes(app: FastAPI) -> None:
+        @app.get("/_test/pub")
+        async def _get_pub():
+            return {"ok": True}
+
+        @app.post("/_test/pub")
+        async def _post_pub():
+            return {"ok": True}
+
+    client, _, _ = await make_client(
+        rate_limit_enabled=True,
+        max_requests=2,
+        clock=lambda: now[0],
+        extra_routes=_add_routes,
+    )
+
+    # Exhaust expensive POST bucket (2 requests)
+    assert (await client.post("/_test/pub")).status_code == 200
+    assert (await client.post("/_test/pub")).status_code == 200
+    assert (await client.post("/_test/pub")).status_code == 429
+
+    # Public GET bucket must still be open (default public GET limit is higher and separate)
+    assert (await client.get("/_test/pub")).status_code == 200

@@ -52,6 +52,12 @@ chmod +x run.sh
 - `HMAC_ACTIVE_KID` / `HMAC_KEYS_JSON`: Öğrenci `transcript_analysis_token` ve `document_authorization_token` imzalama anahtarları (`kid` rotasyonu destekli).
 - `TMPFS_DIR`: LibreOffice PDF dönüşümü için RAM tabanlı geçici dizin (`docker-compose.yml` üzerinde `tmpfs: /tmp/staj_docs`).
 - `TEMPLATES_STORAGE_DIR`: Admin tarafından yüklenen şablonların saklandığı kalıcı dizin.
+- `TRUSTED_PROXY_IPS`: CIDR destekli güvenilir reverse proxy IP/ağ listesi (ör. `172.16.0.0/12,10.0.0.0/8,127.0.0.1/32`). `X-Forwarded-For` başlığı yalnızca güvenilir proxy'den geldiğinde **sağdan sola** taranır; böylece soldaki sahte IP'lerle limit atlatılamaz.
+- **Ayrılmış İstek Sınırları (dk başına):** Öğrenci trafiğinin admin oturumunu kilitlememesi ve üniversite kampüs NAT ağı (tek çıkış IP'si altında eşzamanlı çok sayıda öğrenci) nedeniyle sınırlar 4 ayrı kovada tutulur:
+  - `RATE_LIMIT_PUBLIC_GET_REQUESTS_PER_MINUTE` (varsayılan `300`): herkese açık okuma (`GET`/`HEAD`)
+  - `RATE_LIMIT_REQUESTS_PER_MINUTE` (varsayılan `60`): pahalı `POST` uçları (transkript analizi, belge üretimi, asistan)
+  - `ADMIN_RATE_LIMIT_REQUESTS_PER_MINUTE` (varsayılan `120`): `/api/v1/admin/*` uçları (giriş hariç)
+  - `LOGIN_RATE_LIMIT_REQUESTS_PER_MINUTE` (varsayılan `10`): `POST /api/v1/admin/auth/login`
 
 ---
 
