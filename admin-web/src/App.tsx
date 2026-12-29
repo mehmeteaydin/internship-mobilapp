@@ -27,18 +27,11 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/primitives";
-import { AcademicCalendarPage } from "@/features/academic-calendar/AcademicCalendarPage";
 import { AuthProvider, formatApiError, useAuth } from "@/features/auth/AuthContext";
 import { LoginPage } from "@/features/auth/LoginPage";
-import { CourseAliasesPage } from "@/features/course-aliases/CourseAliasesPage";
-import { RagKnowledgePage } from "@/features/rag-knowledge/RagKnowledgePage";
 import { RuleMatrixPage } from "@/features/rule-matrix/RuleMatrixPage";
 import type { RuleConfigV31 } from "@/features/rule-matrix/schema";
-import { TemplatesPage } from "@/features/templates/TemplatesPage";
-import {
-  computeNextDraftVersionTag,
-  VersionHistoryPage,
-} from "@/features/version-history/VersionHistoryPage";
+import { computeNextDraftVersionTag } from "@/features/version-history/VersionHistoryPage";
 import { adminApi } from "@/lib/api/client";
 
 const LazyFlowchartViewerPage = lazy(() =>
@@ -46,15 +39,40 @@ const LazyFlowchartViewerPage = lazy(() =>
     default: m.FlowchartViewerPage,
   }))
 );
+const LazyVersionHistoryPage = lazy(() =>
+  import("@/features/version-history/VersionHistoryPage").then((m) => ({
+    default: m.VersionHistoryPage,
+  }))
+);
+const LazyAcademicCalendarPage = lazy(() =>
+  import("@/features/academic-calendar/AcademicCalendarPage").then((m) => ({
+    default: m.AcademicCalendarPage,
+  }))
+);
+const LazyCourseAliasesPage = lazy(() =>
+  import("@/features/course-aliases/CourseAliasesPage").then((m) => ({
+    default: m.CourseAliasesPage,
+  }))
+);
+const LazyTemplatesPage = lazy(() =>
+  import("@/features/templates/TemplatesPage").then((m) => ({
+    default: m.TemplatesPage,
+  }))
+);
+const LazyRagKnowledgePage = lazy(() =>
+  import("@/features/rag-knowledge/RagKnowledgePage").then((m) => ({
+    default: m.RagKnowledgePage,
+  }))
+);
 
 const NAV_ITEMS: Array<{ to: string; label: string; icon: typeof Sliders }> = [
-  { to: "/matrix", label: "Kural Matrisi & Overrides", icon: Sliders },
-  { to: "/flowchart", label: "Canlı Flowchart", icon: GitBranch },
+  { to: "/matrix", label: "Kural Matrisi", icon: Sliders },
+  { to: "/flowchart", label: "Akış Diyagramı", icon: GitBranch },
   { to: "/versions", label: "Simülasyon & Sürümler", icon: History },
   { to: "/calendar", label: "Takvim & Tatiller", icon: Calendar },
   { to: "/aliases", label: "İSG Takma Adları", icon: Tag },
   { to: "/templates", label: "Şablonlar", icon: FileText },
-  { to: "/rag", label: "RAG Bilgi Tabanı", icon: BookOpen },
+  { to: "/rag", label: "Bilgi Tabanı", icon: BookOpen },
 ];
 
 function RuleSetsGuard({
@@ -104,7 +122,7 @@ function AdminShell() {
     mutationFn: ({ id, config, lockVersion }: { id: string; config: RuleConfigV31; lockVersion: number }) =>
       adminApi.updateRuleDraft(id, { config_json: config, lock_version: lockVersion }),
     onSuccess: async (updated) => {
-      setSaveMessage(`Taslak kaydedildi (${updated.version_tag}, lock_version: ${updated.lock_version}).`);
+      setSaveMessage(`Taslak kaydedildi (${updated.version_tag}).`);
       await qc.invalidateQueries({ queryKey: ["rule-sets"] });
     },
     onError: (err) => setGlobalError(formatApiError(err)),
@@ -203,7 +221,7 @@ function AdminShell() {
             </Button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2">
+        <nav className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 pb-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
@@ -280,19 +298,79 @@ function AdminShell() {
                 error={ruleSetsQuery.isError ? ruleSetsQuery.error : null}
                 onRetry={() => void ruleSetsQuery.refetch()}
               >
-                <VersionHistoryPage
-                  ruleSets={ruleSets}
-                  onRefresh={async () => {
-                    await qc.invalidateQueries({ queryKey: ["rule-sets"] });
-                  }}
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+                      Sayfa yükleniyor...
+                    </div>
+                  }
+                >
+                  <LazyVersionHistoryPage
+                    ruleSets={ruleSets}
+                    onRefresh={async () => {
+                      await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+                    }}
+                  />
+                </Suspense>
               </RuleSetsGuard>
             }
           />
-          <Route path="/calendar" element={<AcademicCalendarPage />} />
-          <Route path="/aliases" element={<CourseAliasesPage />} />
-          <Route path="/templates" element={<TemplatesPage />} />
-          <Route path="/rag" element={<RagKnowledgePage />} />
+          <Route
+            path="/calendar"
+            element={
+              <Suspense
+                fallback={
+                  <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+                    Sayfa yükleniyor...
+                  </div>
+                }
+              >
+                <LazyAcademicCalendarPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/aliases"
+            element={
+              <Suspense
+                fallback={
+                  <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+                    Sayfa yükleniyor...
+                  </div>
+                }
+              >
+                <LazyCourseAliasesPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/templates"
+            element={
+              <Suspense
+                fallback={
+                  <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+                    Sayfa yükleniyor...
+                  </div>
+                }
+              >
+                <LazyTemplatesPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/rag"
+            element={
+              <Suspense
+                fallback={
+                  <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+                    Sayfa yükleniyor...
+                  </div>
+                }
+              >
+                <LazyRagKnowledgePage />
+              </Suspense>
+            }
+          />
           <Route
             path="*"
             element={

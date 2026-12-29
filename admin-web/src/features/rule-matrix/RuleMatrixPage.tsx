@@ -1,11 +1,10 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Pencil, Plus, Save, Trash2, AlertTriangle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import { Alert, Dialog, Switch, Table } from "@/components/ui/primitives";
-import { FlowchartCanvas } from "@/features/flowchart-viewer/FlowchartViewerPage";
 import type { RuleSetRecord } from "@/lib/api/types";
 import { evaluateMatrixCell, STANDARD_MATRIX_PROFILES } from "./evaluator";
 import {
@@ -14,6 +13,12 @@ import {
   type PeriodOverride,
   type RuleConfigV31,
 } from "./schema";
+
+const LazyFlowchartCanvas = lazy(() =>
+  import("@/features/flowchart-viewer/FlowchartViewerPage").then((m) => ({
+    default: m.FlowchartCanvas,
+  }))
+);
 
 export function RuleMatrixPage({
   activeDraft,
@@ -156,10 +161,10 @@ export function RuleMatrixPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
-            Dinamik Kural Matrisi ve `period_overrides` Editörü
+            Dinamik Kural Matrisi ve Dönem İstisnaları
           </h2>
           <p className="text-sm text-slate-500">
-            Taslak: <strong>{activeDraft.version_tag}</strong> (lock_version: {activeDraft.lock_version})
+            Taslak: <strong>{activeDraft.version_tag}</strong>
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -177,7 +182,7 @@ export function RuleMatrixPage({
           </Select>
           <Button onClick={handleSave} disabled={saving || validationErrors.length > 0}>
             <Save className="h-4 w-4" />
-            {saving ? "Kaydediliyor..." : "Taslağı Kaydet (PATCH)"}
+            {saving ? "Kaydediliyor..." : "Taslağı Kaydet"}
           </Button>
           <Button
             variant="outline"
@@ -207,7 +212,7 @@ export function RuleMatrixPage({
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Global Şalterler (`global_toggles`)</CardTitle>
+            <CardTitle>Genel Kurallar</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center justify-between">
@@ -343,13 +348,13 @@ export function RuleMatrixPage({
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
           <div>
-            <CardTitle>Dönem İstisnaları (`period_overrides`)</CardTitle>
+            <CardTitle>Dönem İstisnaları</CardTitle>
             <CardDescription>
-              Profil özelindeki override (`ISG1`/`ISG2`), genel `ALL` override’ından üstündür. Çakışan aralıklar reddedilir.
+              Profil özelindeki istisnalar (İSG 1 / İSG 2), genel istisnalardan önceliklidir. Çakışan tarih aralıkları reddedilir.
             </CardDescription>
           </div>
           <Button size="sm" onClick={openCreateOverrideModal}>
-            <Plus className="h-4 w-4" /> Override Ekle
+            <Plus className="h-4 w-4" /> İstisna Ekle
           </Button>
         </CardHeader>
         <CardContent>
@@ -403,6 +408,7 @@ export function RuleMatrixPage({
                       <Button
                         variant="ghost"
                         size="sm"
+                        aria-label={`${ov.override_id} istisnasını düzenle`}
                         onClick={() => openEditOverrideModal(ov, idx)}
                         title="Düzenle"
                       >
@@ -411,6 +417,8 @@ export function RuleMatrixPage({
                       <Button
                         variant="ghost"
                         size="sm"
+                        aria-label={`${ov.override_id} istisnasını sil`}
+                        title="Sil"
                         onClick={() =>
                           updateConfig({
                             ...config,
@@ -486,10 +494,18 @@ export function RuleMatrixPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>Anlık Karar Akış Diyagramı (React Flow)</CardTitle>
+          <CardTitle>Anlık Karar Akış Diyagramı</CardTitle>
         </CardHeader>
         <CardContent>
-          <FlowchartCanvas config={config} heightClass="h-[440px]" />
+          <Suspense
+            fallback={
+              <div className="flex h-[440px] items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-sm text-slate-500">
+                Akış diyagramı yükleniyor...
+              </div>
+            }
+          >
+            <LazyFlowchartCanvas config={config} heightClass="h-[440px]" />
+          </Suspense>
         </CardContent>
       </Card>
 
@@ -501,7 +517,7 @@ export function RuleMatrixPage({
         }}
         title={
           editingOverrideIndex === null
-            ? "Yeni Dönem İstisnası (`period_override`)"
+            ? "Yeni Dönem İstisnası"
             : `Dönem İstisnası Düzenle (${newOverride.override_id})`
         }
       >
@@ -575,7 +591,7 @@ export function RuleMatrixPage({
               </Select>
             </div>
             <div>
-              <Label>Max Staj Sayısı (`max_count_info`)</Label>
+              <Label>Maksimum Staj Sayısı</Label>
               <Input
                 type="number"
                 min={0}

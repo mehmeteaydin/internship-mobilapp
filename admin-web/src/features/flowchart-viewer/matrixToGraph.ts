@@ -54,10 +54,10 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
 
   const hasOverrides = overrideCount > 0;
   const overrideLabel = hasOverrides
-    ? `Aktif period_overrides (${overrideCount} adet): ${config.period_overrides
+    ? `Aktif dönem istisnaları (${overrideCount} adet): ${config.period_overrides
         .map((o) => `${o.profile_scope} Y${o.academic_year_index}_${o.period_type}->${o.status}`)
         .join(", ")}`
-    : "Aktif period_overrides: Yok";
+    : "Aktif dönem istisnaları: Yok";
 
   const nodes: Node[] = [
     {
@@ -198,7 +198,7 @@ export function configToMermaid(config: RuleConfigV31): string {
     `    Q_Cond -- "Hayır" --> Q_Rev{"DC/DD veya Belirsiz MU?"}`,
     `    Q_Rev -- "Evet" --> R_Rev["REVIEW_REQUIRED (Komisyon)"]`,
     `    Q_Rev -- "Hayır" --> R_No["${config.undefined_period_policy} (Tüm Dönemler Kapalı)"]`,
-    `    P_ISG2 --> Ov{"period_overrides: ${overrideNodes}"}`,
+    `    P_ISG2 --> Ov{"Dönem İstisnaları: ${overrideNodes}"}`,
     "    R_Y1 --> Ov",
     "    R_NF --> Ov",
     '    Ov --> Out(["Kesin Dönem Raporu"])',

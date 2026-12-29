@@ -38,14 +38,14 @@ export const PeriodOverrideSchema = z
     // Hard constraint: Y1_SEM absolute prohibition cannot be lifted
     if (ov.academic_year_index === 1 && ov.period_type === "SEM" && ov.status === "ELIGIBLE") {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["status"],
         message: "1. sınıf Sömestr (Y1_SEM) mutlak yasağı MVP'de override ile ELIGIBLE yapılamaz.",
       });
     }
     if (ov.effective_until && ov.effective_until < ov.effective_from) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["effective_until"],
         message: "Bitiş tarihi başlangıç tarihinden önce olamaz.",
       });
@@ -83,7 +83,7 @@ export const RuleConfigV31Schema = z
       .superRefine((limits, ctx) => {
         if (limits.first_year_semester_allowed) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             path: ["first_year_semester_allowed"],
             message: "1. sınıf Sömestr (Y1_SEM) staj yasağı MVP'de değiştirilemez.",
           });
@@ -110,7 +110,7 @@ export const RuleConfigV31Schema = z
       const current = cfg.period_overrides[i];
       if (seenIds.has(current.override_id)) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: "custom",
           path: ["period_overrides", i, "override_id"],
           message: `Yinelenen override_id: ${current.override_id}`,
         });
@@ -131,7 +131,7 @@ export const RuleConfigV31Schema = z
           )
         ) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: "custom",
             path: ["period_overrides", j],
             message: `Çakışan period_override: ${other.profile_scope} Y${other.academic_year_index}_${other.period_type} tarih aralığı ${current.override_id} ile çakışıyor.`,
           });

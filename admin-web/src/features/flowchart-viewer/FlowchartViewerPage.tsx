@@ -112,7 +112,7 @@ export function FlowchartViewerPage({ config }: { config: RuleConfigV31 }) {
         <CardHeader>
           <CardTitle>Canlı Kural Motoru Flowchart Önizlemesi</CardTitle>
           <CardDescription>
-            Kural matrisi, global şalterler veya `period_overrides` değiştiğinde diyagram anında güncellenir.
+            Kural matrisi, genel kurallar veya dönem istisnaları değiştiğinde diyagram anında güncellenir.
           </CardDescription>
         </CardHeader>
         <CardContent>

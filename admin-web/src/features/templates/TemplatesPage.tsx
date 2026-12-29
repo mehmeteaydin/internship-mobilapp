@@ -119,15 +119,15 @@ export function TemplatesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Resmî `.docx` / `.pdf` Belge ve Şablon Yönetimi (`document_templates`)</CardTitle>
+          <CardTitle>Resmî Belge ve Şablon Yönetimi</CardTitle>
           <CardDescription>
-            Her `template_key` için aynı anda yalnızca 1 aktif şablon bulunabilir (`PATCH /activate`). Aktif sürüm arşivlenemez.
+            Her belge türü için aynı anda yalnızca 1 aktif şablon bulunabilir. Aktif sürüm arşivlenemez.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid gap-3 rounded-lg border bg-slate-50 p-3 md:grid-cols-5">
             <div>
-              <Label>Şablon Anahtarı (`template_key`)</Label>
+              <Label>Belge Türü</Label>
               <select
                 aria-label="Şablon Anahtarı"
                 className="flex h-9 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 text-sm shadow-sm focus:border-slate-500 focus:outline-none"
@@ -250,6 +250,7 @@ export function TemplatesPage() {
                           <Button
                             variant="ghost"
                             size="sm"
+                            aria-label={`${tpl.name} şablonunu arşivle`}
                             disabled={activateMutation.isPending || archiveMutation.isPending}
                             onClick={() => setArchiveTarget(tpl)}
                             title="Şablonu Arşivle"

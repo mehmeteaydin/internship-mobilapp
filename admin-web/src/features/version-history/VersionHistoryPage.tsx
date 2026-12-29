@@ -194,6 +194,7 @@ export function VersionHistoryPage({
                         <Button
                           variant="ghost"
                           size="sm"
+                          aria-label={`${rs.version_tag} taslağını sil`}
                           disabled={anyPending}
                           onClick={() => setDeleteTarget(rs)}
                           title="Taslağı Sil"
@@ -278,7 +279,7 @@ export function VersionHistoryPage({
       >
         <div className="space-y-4">
           <Alert variant="warning">
-            Yayınlama sonrası yeni HMAC belgeleri bu sürümle imzalanır; önceki taslak tokenlar 409 RULE_VERSION_CHANGED alacaktır.
+            Yayınlama sonrası yeni belgeler bu sürümle doğrulanır; önceki taslak değerlendirmelerinin yenilenmesi gerekir.
           </Alert>
           <div>
             <Label>Komisyon Onay Referansı</Label>
@@ -347,7 +348,7 @@ export function VersionHistoryPage({
       >
         <div className="space-y-4">
           <Alert variant="warning">
-            Eski sürüm silinmeden <strong>{rollbackTarget?.version_tag}</strong> yapılandırmasından yeni bir aktif sürüm yayınlanacaktır. Önceki HMAC tokenlar 409 RULE_VERSION_CHANGED alacaktır.
+            Eski sürüm silinmeden <strong>{rollbackTarget?.version_tag}</strong> yapılandırmasından yeni bir aktif sürüm yayınlanacaktır. Önceki değerlendirme onaylarının yenilenmesi gerekir.
           </Alert>
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={() => setRollbackTarget(null)}>
