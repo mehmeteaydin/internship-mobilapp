@@ -689,3 +689,62 @@ async def test_t02_target_periods_validation_rejects_over_20_and_bad_format(
             },
         )
         assert r_bad.status_code == 422, f"Expected 422 for {bad}, got {r_bad.status_code}"
+
+
+@pytest.mark.asyncio
+async def test_t06_rejects_control_form_and_random_pdf_with_422_not_a_transcript(
+    transcript_api_env,
+) -> None:
+    ac, _ = transcript_api_env
+
+    control_pdf = (REPO_ROOT / "assets" / "templates" / "staj_basvuru_kontrol_formu.pdf").read_bytes()
+    r_ctrl = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("kontrol.pdf", control_pdf, "application/pdf")},
+    )
+    assert r_ctrl.status_code == 422
+    assert r_ctrl.json()["code"] == "NOT_A_TRANSCRIPT"
+    assert "transcript_analysis_token" not in r_ctrl.json()
+
+    random_pdf = _make_pdf_bytes(
+        [
+            "Staj Başvuru Dilekçesi",
+            "Kayseri, 2026",
+            "Bu belge yalnızca rastgele açıklama metni içerir.",
+            "Please observe all office safety guidelines.",
+        ]
+    )
+    r_rand = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("rastgele.pdf", random_pdf, "application/pdf")},
+    )
+    assert r_rand.status_code == 422
+    assert r_rand.json()["code"] == "NOT_A_TRANSCRIPT"
+    assert "transcript_analysis_token" not in r_rand.json()
+
+
+@pytest.mark.asyncio
+async def test_t06_accepts_recognized_transcript_without_isg_courses(
+    transcript_api_env,
+) -> None:
+    ac, _ = transcript_api_env
+
+    first_year_pdf = _make_pdf_bytes(
+        [
+            "ERCIYES UNIVERSITESI NOT DOKUM BELGESI",
+            "Sınıfı: 1",
+            "1. Yarıyıl",
+            "MAT 101 Matematik I 4 AA",
+            "FIZ 101 Fizik I 4 BB",
+        ]
+    )
+    resp = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("birinci_sinif.pdf", first_year_pdf, "application/pdf")},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source_format"] == "OBS"
+    assert body["parser_snapshot"]["isg1"]["detected"] is False
+    assert body["parser_snapshot"]["isg2"]["detected"] is False
+    assert body["transcript_analysis_token"]
