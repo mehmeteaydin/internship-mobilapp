@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+
 from app.core.config import Settings
+from app.core.errors import ApiError
 from app.core.hmac_tokens import (
     compute_canonical_snapshot_hash,
     issue_document_authorization_token,
@@ -59,11 +62,23 @@ class TranscriptEligibilityService:
             for row in alias_rows
         ]
 
-        parsed = parse_transcript_pdf(
-            pdf_bytes,
-            aliases=aliases,
-            max_bytes=self.settings.max_upload_bytes,
-        )
+        try:
+            parsed = await asyncio.wait_for(
+                asyncio.to_thread(
+                    parse_transcript_pdf,
+                    pdf_bytes,
+                    aliases=aliases,
+                    max_bytes=self.settings.max_upload_bytes,
+                    max_pages=self.settings.max_pdf_pages,
+                ),
+                timeout=self.settings.pdf_parse_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            raise ApiError(
+                status_code=504,
+                code="PDF_PARSE_TIMEOUT",
+                message="PDF ayrıştırma süresi aşıldı. Lütfen tekrar deneyin.",
+            ) from exc
         analysis_hash = compute_canonical_snapshot_hash(
             normalize_snapshot_for_hash(parsed.snapshot)
         )

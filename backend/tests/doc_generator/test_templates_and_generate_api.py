@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import html
 import io
@@ -998,3 +999,156 @@ async def test_t03_control_form_requires_checklist_fields_and_respects_false(doc
     finally:
         pdoc.close()
     assert len(dark_boxes) == 1  # ONLY no_prev=True box should be filled!
+
+
+@pytest.mark.asyncio
+async def test_t08_libreoffice_semaphore_caps_concurrency_and_keeps_health_fast(
+    doc_api_env,
+    monkeypatch,
+) -> None:
+    import threading
+    import time
+
+    from app.modules.doc_generator import service as doc_service
+
+    ac, auth_headers, _, _, tmpfs_dir = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    await _upload_and_activate_default_docx(ac, auth_headers)
+
+    lock = threading.Lock()
+    active = 0
+    max_active = 0
+
+    def _fake_convert(docx_bytes: bytes, *, tmpfs_dir: str, timeout_seconds: int = 30) -> bytes:
+        nonlocal active, max_active
+        with lock:
+            active += 1
+            if active > max_active:
+                max_active = active
+        try:
+            time.sleep(0.15)
+            return b"%PDF-1.4\n%fake\n"
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(doc_service, "convert_docx_bytes_to_pdf_tmpfs", _fake_convert)
+
+    token = issue_document_authorization_token(
+        analysis_hash="t08a",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y2_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+    payload = _base_generate_payload(token, period_id="Y2_SUM")
+    payload["output_format"] = "pdf"
+
+    async def _health_probe() -> tuple[int, float]:
+        await asyncio.sleep(0.05)
+        t0 = time.perf_counter()
+        resp = await ac.get("/health")
+        return resp.status_code, time.perf_counter() - t0
+
+    tasks = [ac.post("/api/v1/documents/generate", json=payload) for _ in range(10)]
+    health_task = asyncio.create_task(_health_probe())
+    responses = await asyncio.gather(*tasks)
+    health_status, health_elapsed = await health_task
+
+    assert all(r.status_code == 200 for r in responses)
+    assert max_active <= 2, f"Expected max 2 concurrent LibreOffice calls, saw {max_active}"
+    assert health_status == 200
+    assert health_elapsed < 0.5, f"/health took too long: {health_elapsed:.3f}s"
+    assert not tmpfs_dir.exists() or list(tmpfs_dir.iterdir()) == []
+
+
+@pytest.mark.asyncio
+async def test_t08_libreoffice_queue_timeout_returns_503_with_retry_after(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    import threading
+    import time
+
+    from app.modules.doc_generator import service as doc_service
+
+    db_file = tmp_path / "t08_busy.db"
+    templates_dir = tmp_path / "t08_tpl"
+    tmpfs_dir = tmp_path / "t08_tmpfs"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_file}", future=True)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(RagBase.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with session_factory() as session:
+        await ensure_admin_user(
+            session,
+            email="komisyon.admin@univ.edu.tr",
+            password="StrongPassword123!",
+            full_name="Staj Komisyonu",
+        )
+
+    settings = Settings(
+        _env_file=None,
+        database_url="sqlite+aiosqlite:///:memory:",
+        rate_limit_enabled=False,
+        admin_jwt_secret="t08-busy-test-jwt-secret-min-32-bytes",
+        hmac_active_kid="v1",
+        hmac_keys_json=json.dumps(TEST_HMAC_KEYS),
+        templates_storage_dir=str(templates_dir),
+        tmpfs_dir=str(tmpfs_dir),
+        libreoffice_max_concurrency=1,
+        libreoffice_queue_timeout_seconds=0.05,
+    )
+    app = create_app(settings, rate_limiter=InMemoryRateLimiter(max_requests=200))
+
+    async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_rag_db] = _override_get_db
+
+    started = threading.Event()
+
+    def _slow_convert(docx_bytes: bytes, *, tmpfs_dir: str, timeout_seconds: int = 30) -> bytes:
+        started.set()
+        time.sleep(0.3)
+        return b"%PDF-1.4\n%slow\n"
+
+    monkeypatch.setattr(doc_service, "convert_docx_bytes_to_pdf_tmpfs", _slow_convert)
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
+            login = await ac.post(
+                "/api/v1/admin/auth/login",
+                json={"email": "komisyon.admin@univ.edu.tr", "password": "StrongPassword123!"},
+            )
+            headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+            rule_id = await _publish_rule_set(ac, headers, "v3.1.0")
+            await _upload_and_activate_default_docx(ac, headers)
+
+            token = issue_document_authorization_token(
+                analysis_hash="t08b",
+                rule_set_id=rule_id,
+                rule_version="v3.1.0",
+                eligible_period_ids=["Y2_SUM"],
+                keys=TEST_HMAC_KEYS,
+                active_kid="v1",
+            )
+            payload = _base_generate_payload(token, period_id="Y2_SUM")
+            payload["output_format"] = "pdf"
+
+            t1 = asyncio.create_task(ac.post("/api/v1/documents/generate", json=payload))
+            await asyncio.to_thread(started.wait, 2.0)
+            r2 = await ac.post("/api/v1/documents/generate", json=payload)
+            r1 = await t1
+
+            assert r1.status_code == 200
+            assert r2.status_code == 503
+            assert r2.json()["code"] == "SERVICE_BUSY"
+            assert "Retry-After" in r2.headers
+    finally:
+        await engine.dispose()

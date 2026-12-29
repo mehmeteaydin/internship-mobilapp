@@ -47,9 +47,13 @@ class Settings(BaseSettings):
     login_rate_limit_requests_per_minute: int = 10
     trusted_proxy_ips: Annotated[list[str], NoDecode] = Field(default_factory=list)
     max_upload_bytes: int = 5_242_880
+    max_pdf_pages: int = 20
+    pdf_parse_timeout_seconds: float = 15.0
     tmpfs_dir: str = "/tmp/staj_docs"
     templates_storage_dir: str = "storage/templates"
     libreoffice_timeout_seconds: int = 30
+    libreoffice_max_concurrency: int = 2
+    libreoffice_queue_timeout_seconds: float = 15.0
 
     rag_llm_api_url: str = ""
     rag_llm_api_key: str = ""

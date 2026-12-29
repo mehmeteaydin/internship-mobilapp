@@ -748,3 +748,72 @@ async def test_t06_accepts_recognized_transcript_without_isg_courses(
     assert body["parser_snapshot"]["isg1"]["detected"] is False
     assert body["parser_snapshot"]["isg2"]["detected"] is False
     assert body["transcript_analysis_token"]
+
+
+@pytest.mark.asyncio
+async def test_t08_pdf_page_limit_rejects_excessive_pages(transcript_api_env) -> None:
+    ac, _ = transcript_api_env
+
+    doc = pymupdf.open()
+    for i in range(25):
+        page = doc.new_page()
+        page.insert_text((36, 72), f"ERCIYES UNIVERSITESI NOT DOKUM BELGESI Sayfa {i + 1}")
+    many_pages_pdf = doc.tobytes()
+    doc.close()
+
+    resp = await ac.post(
+        "/api/v1/transcript/analyze",
+        files={"file": ("25sayfa.pdf", many_pages_pdf, "application/pdf")},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "PDF_TOO_MANY_PAGES"
+
+
+@pytest.mark.asyncio
+async def test_t08_pdf_parse_timeout_returns_504(tmp_path: Path, monkeypatch) -> None:
+    import time
+
+    from app.modules.transcript_parser import service as tp_service
+
+    db_file = tmp_path / "t08_timeout.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_file}", future=True)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(RagBase.metadata.create_all)
+
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    settings = Settings(
+        _env_file=None,
+        database_url="sqlite+aiosqlite:///:memory:",
+        rate_limit_enabled=False,
+        admin_jwt_secret="t08-parse-timeout-jwt-secret-min-32b!",
+        hmac_active_kid="v1",
+        hmac_keys_json=json.dumps(TEST_HMAC_KEYS),
+        pdf_parse_timeout_seconds=0.05,
+    )
+    app = create_app(settings, rate_limiter=InMemoryRateLimiter(max_requests=200))
+
+    async def _override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_rag_db] = _override_get_db
+
+    def _slow_parse(*args, **kwargs):
+        time.sleep(0.3)
+        raise AssertionError("Should have timed out before returning")
+
+    monkeypatch.setattr(tp_service, "parse_transcript_pdf", _slow_parse)
+
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
+            pdf_bytes = _make_pdf_bytes(["OBS Transkript Belgesi", "Sınıfı: 2"])
+            resp = await ac.post(
+                "/api/v1/transcript/analyze",
+                files={"file": ("slow.pdf", pdf_bytes, "application/pdf")},
+            )
+            assert resp.status_code == 504
+            assert resp.json()["code"] == "PDF_PARSE_TIMEOUT"
+    finally:
+        await engine.dispose()
