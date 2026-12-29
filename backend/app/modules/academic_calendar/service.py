@@ -355,7 +355,7 @@ class AcademicCalendarService:
 
         reference_date = payload.application_date or istanbul_today()
         horizon_start = min(payload.start_date, reference_date)
-        horizon_end = payload.start_date + timedelta(days=400)
+        horizon_end = payload.start_date + timedelta(days=730)
         day_rows = (
             await self.db.execute(
                 select(CalendarDay).where(

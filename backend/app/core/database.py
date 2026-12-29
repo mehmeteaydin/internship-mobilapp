@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, text
+from sqlalchemy import JSON, event, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -36,7 +36,15 @@ _engine_url: str | None = None
 def create_async_engine_for_url(url: str) -> AsyncEngine:
     """Create an async SQLAlchemy engine suited to the target dialect."""
     if url.startswith("sqlite"):
-        return create_async_engine(url, future=True)
+        engine = create_async_engine(url, future=True)
+
+        @event.listens_for(engine.sync_engine, "connect")
+        def _set_sqlite_pragma(dbapi_connection, _connection_record) -> None:
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        return engine
     return create_async_engine(url, future=True, pool_pre_ping=True)
 
 
