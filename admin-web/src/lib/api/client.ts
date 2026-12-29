@@ -20,10 +20,21 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?
 const RAW_USE_MOCK = (import.meta.env.VITE_USE_MOCK_API as string | undefined)?.trim().toLowerCase();
 const USE_MOCK = RAW_USE_MOCK ? RAW_USE_MOCK === "true" : Boolean(import.meta.env.DEV);
 
+type RefreshOutcome =
+  | { ok: true }
+  | { ok: false; reason: "unauthorized" }
+  | { ok: false; reason: "transient"; status: number; message: string };
+
+const MAX_REFRESH_ATTEMPTS = 3;
+const defaultRefreshSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
 let accessToken: string | null = null;
 let mockAuthenticated = false;
-let refreshPromise: Promise<boolean> | null = null;
+let refreshPromise: Promise<RefreshOutcome> | null = null;
 let unauthorizedHandler: (() => void) | null = null;
+let transientErrorHandler: ((message: string | null) => void) | null = null;
+let refreshSleepFn: (ms: number) => Promise<void> = defaultRefreshSleep;
 
 export class ApiClientError extends Error {
   status: number;
@@ -48,29 +59,94 @@ export function setUnauthorizedHandler(cb: (() => void) | null): void {
   unauthorizedHandler = cb;
 }
 
-async function tryRefreshAccessToken(): Promise<boolean> {
+export function setTransientErrorHandler(cb: ((message: string | null) => void) | null): void {
+  transientErrorHandler = cb;
+}
+
+export function setRefreshSleepForTests(fn: ((ms: number) => Promise<void>) | null): void {
+  refreshSleepFn = fn ?? defaultRefreshSleep;
+}
+
+export function isAuthFailureError(err: unknown): boolean {
+  return err instanceof ApiClientError && (err.status === 401 || err.status === 403);
+}
+
+function parseRetryAfterMs(header: string | null, fallbackMs: number): number {
+  if (!header || !header.trim()) return fallbackMs;
+  const trimmed = header.trim();
+  const seconds = Number(trimmed);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.min(30_000, Math.round(seconds * 1000));
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (!Number.isNaN(parsedDate)) {
+    return Math.min(30_000, Math.max(0, parsedDate - Date.now()));
+  }
+  return fallbackMs;
+}
+
+async function tryRefreshAccessToken(): Promise<RefreshOutcome> {
   if (refreshPromise) {
     return refreshPromise;
   }
-  refreshPromise = (async () => {
+  refreshPromise = (async (): Promise<RefreshOutcome> => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v1/admin/auth/refresh`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-      });
-      if (!res.ok) {
-        accessToken = null;
-        unauthorizedHandler?.();
-        return false;
+      for (let attempt = 1; attempt <= MAX_REFRESH_ATTEMPTS; attempt += 1) {
+        const backoffMs = 500 * 2 ** (attempt - 1);
+        let res: Response;
+        try {
+          res = await fetch(`${API_BASE_URL}/api/v1/admin/auth/refresh`, {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+          });
+        } catch {
+          if (attempt < MAX_REFRESH_ATTEMPTS) {
+            await refreshSleepFn(backoffMs);
+            continue;
+          }
+          const message = "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.";
+          transientErrorHandler?.(message);
+          return { ok: false, reason: "transient", status: 0, message };
+        }
+
+        if (res.ok) {
+          const data = (await res.json()) as { access_token: string };
+          accessToken = data.access_token;
+          transientErrorHandler?.(null);
+          return { ok: true };
+        }
+
+        if (res.status === 401 || res.status === 403) {
+          accessToken = null;
+          transientErrorHandler?.(null);
+          unauthorizedHandler?.();
+          return { ok: false, reason: "unauthorized" };
+        }
+
+        if (res.status === 429) {
+          if (attempt < MAX_REFRESH_ATTEMPTS) {
+            const waitMs = parseRetryAfterMs(res.headers.get("Retry-After"), backoffMs);
+            await refreshSleepFn(waitMs);
+            continue;
+          }
+          const message = "Sunucu şu an yoğun (429). Oturumunuz korunuyor, lütfen tekrar deneyin.";
+          transientErrorHandler?.(message);
+          return { ok: false, reason: "transient", status: 429, message };
+        }
+
+        if (attempt < MAX_REFRESH_ATTEMPTS) {
+          await refreshSleepFn(backoffMs);
+          continue;
+        }
+        const message = "Sunucuya ulaşılamıyor. Oturumunuz korunuyor, lütfen tekrar deneyin.";
+        transientErrorHandler?.(message);
+        return { ok: false, reason: "transient", status: res.status, message };
       }
-      const data = (await res.json()) as { access_token: string };
-      accessToken = data.access_token;
-      return true;
-    } catch {
-      accessToken = null;
-      unauthorizedHandler?.();
-      return false;
+
+      const message = "Sunucuya ulaşılamıyor. Oturumunuz korunuyor, lütfen tekrar deneyin.";
+      transientErrorHandler?.(message);
+      return { ok: false, reason: "transient", status: 0, message };
     } finally {
       refreshPromise = null;
     }
@@ -118,11 +194,19 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers,
+      credentials: "include",
+    });
+  } catch {
+    throw new ApiClientError(0, {
+      code: "NETWORK_ERROR",
+      message: "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.",
+    });
+  }
 
   if (
     res.status === 401 &&
@@ -130,9 +214,15 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     !path.includes("/admin/auth/login") &&
     !path.includes("/admin/auth/refresh")
   ) {
-    const refreshed = await tryRefreshAccessToken();
-    if (refreshed) {
+    const outcome = await tryRefreshAccessToken();
+    if (outcome.ok) {
       return request<T>(path, init, false);
+    }
+    if (outcome.reason === "transient") {
+      throw new ApiClientError(outcome.status, {
+        code: "SERVER_UNREACHABLE",
+        message: outcome.message,
+      });
     }
   }
 
@@ -140,6 +230,8 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
     const envelope = await parseErrorEnvelope(res, "İstek başarısız oldu");
     throw new ApiClientError(res.status, envelope);
   }
+
+  transientErrorHandler?.(null);
 
   if (res.status === 204) {
     return undefined as T;
@@ -590,11 +682,24 @@ export const adminApi = {
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
       });
 
-    let res = await doFetch();
+    let res: Response;
+    try {
+      res = await doFetch();
+    } catch {
+      throw new ApiClientError(0, {
+        code: "NETWORK_ERROR",
+        message: "Sunucuya ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin.",
+      });
+    }
     if (res.status === 401) {
-      const refreshed = await tryRefreshAccessToken();
-      if (refreshed) {
+      const outcome = await tryRefreshAccessToken();
+      if (outcome.ok) {
         res = await doFetch();
+      } else if (outcome.reason === "transient") {
+        throw new ApiClientError(outcome.status, {
+          code: "SERVER_UNREACHABLE",
+          message: outcome.message,
+        });
       }
     }
     if (!res.ok) {

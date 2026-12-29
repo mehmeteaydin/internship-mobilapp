@@ -1,35 +1,69 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { adminApi, ApiClientError, setUnauthorizedHandler } from "@/lib/api/client";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import {
+  adminApi,
+  ApiClientError,
+  isAuthFailureError,
+  setTransientErrorHandler,
+  setUnauthorizedHandler,
+} from "@/lib/api/client";
 import type { AdminUser } from "@/lib/api/types";
 
 interface AuthContextValue {
   admin: AdminUser | null;
   loading: boolean;
+  connectionError: string | null;
+  retryConnection: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+export function classifyAuthError(err: unknown): "unauthorized" | "transient" {
+  return isAuthFailureError(err) ? "unauthorized" : "transient";
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+
+  const verifySession = useCallback(async () => {
+    try {
+      const user = await adminApi.me();
+      setAdmin(user);
+      setConnectionError(null);
+    } catch (err) {
+      if (classifyAuthError(err) === "unauthorized") {
+        setAdmin(null);
+        setConnectionError(null);
+      } else {
+        setConnectionError(formatApiError(err));
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setAdmin(null));
-    adminApi
-      .me()
-      .then((user) => setAdmin(user))
-      .catch(() => setAdmin(null))
-      .finally(() => setLoading(false));
+    setUnauthorizedHandler(() => {
+      setAdmin(null);
+      setConnectionError(null);
+    });
+    setTransientErrorHandler((msg) => setConnectionError(msg));
+    void verifySession().finally(() => setLoading(false));
     return () => {
       setUnauthorizedHandler(null);
+      setTransientErrorHandler(null);
     };
-  }, []);
+  }, [verifySession]);
+
+  const retryConnection = useCallback(async () => {
+    await verifySession();
+  }, [verifySession]);
 
   const login = async (email: string, password: string) => {
     const res = await adminApi.login(email, password);
     setAdmin(res.admin);
+    setConnectionError(null);
   };
 
   const logout = async () => {
@@ -37,11 +71,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await adminApi.logout();
     } finally {
       setAdmin(null);
+      setConnectionError(null);
     }
   };
 
   return (
-    <AuthContext.Provider value={{ admin, loading, login, logout }}>
+    <AuthContext.Provider
+      value={{ admin, loading, connectionError, retryConnection, login, logout }}
+    >
       {children}
     </AuthContext.Provider>
   );

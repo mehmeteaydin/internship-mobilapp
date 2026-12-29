@@ -89,7 +89,7 @@ function RuleSetsGuard({
 }
 
 function AdminShell() {
-  const { admin, loading, logout } = useAuth();
+  const { admin, loading, connectionError, retryConnection, logout } = useAuth();
   const qc = useQueryClient();
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [globalError, setGlobalError] = useState<string | null>(null);
@@ -133,6 +133,18 @@ function AdminShell() {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-slate-500">
         Oturum doğrulanıyor...
+      </div>
+    );
+  }
+
+  if (!admin && connectionError) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
+        <div className="w-full max-w-md space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <h2 className="text-lg font-semibold text-slate-900">Sunucuya ulaşılamıyor</h2>
+          <p className="text-sm text-slate-600">{connectionError}</p>
+          <Button onClick={() => void retryConnection()}>Tekrar Dene</Button>
+        </div>
       </div>
     );
   }
@@ -227,6 +239,21 @@ function AdminShell() {
       </header>
 
       <main className="mx-auto max-w-7xl p-4 sm:p-6">
+        {connectionError && (
+          <Alert variant="warning" className="mb-4 flex items-center justify-between gap-4">
+            <span>Sunucuya ulaşılamıyor, oturumunuz korunuyor. ({connectionError})</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void retryConnection();
+                void qc.invalidateQueries();
+              }}
+            >
+              Tekrar Dene
+            </Button>
+          </Alert>
+        )}
         {globalError && <Alert variant="danger" className="mb-4">{globalError}</Alert>}
 
         <Routes>
