@@ -389,4 +389,73 @@ describe("adminApi client ErrorEnvelope and refresh mutex", () => {
     );
     expect(classifyAuthError(new TypeError("Failed to fetch"))).toBe("transient");
   });
+
+  it("publishRuleSet sends approved_by and lock_version in JSON body", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    const mod = await import("../client");
+    let capturedUrl = "";
+    let capturedBody = "";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        capturedUrl = String(input);
+        capturedBody = String(init?.body ?? "");
+        return new Response(
+          JSON.stringify({ id: "rs-1", version_tag: "v3.2.0", status: "PUBLISHED", lock_version: 4 }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      })
+    );
+
+    await mod.adminApi.publishRuleSet("rs-1", "Karar No: 2026/12", 3);
+    expect(capturedUrl).toContain("/api/v1/admin/rules/rs-1/publish");
+    expect(JSON.parse(capturedBody)).toEqual({
+      approved_by: "Karar No: 2026/12",
+      lock_version: 3,
+    });
+  });
+
+  it("listAuditLogs passes query filters and reads X-Total-Count header", async () => {
+    vi.stubEnv("VITE_USE_MOCK_API", "false");
+    const mod = await import("../client");
+    const requestedUrls: string[] = [];
+    const sampleItem = {
+      id: "log-1",
+      admin_id: "komisyon@erciyes.edu.tr",
+      action: "rules.published",
+      entity_type: "rule_sets",
+      entity_id: "rs-1",
+      payload_summary: { version_tag: "v3.2.0", approved_by: "Karar No: 2026/12" },
+      created_at: "2026-12-29T10:00:00Z",
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        requestedUrls.push(url);
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        if (requestedUrls.length === 1) {
+          headers["X-Total-Count"] = "42";
+        }
+        return new Response(JSON.stringify([sampleItem]), { status: 200, headers });
+      })
+    );
+
+    const withHeader = await mod.adminApi.listAuditLogs({
+      action: "rules.published",
+      entity_type: "rule_sets",
+      from_date: "2026-12-01",
+      to_date: "2026-12-31",
+      limit: 20,
+      offset: 0,
+    });
+    expect(requestedUrls[0]).toContain(
+      "/api/v1/admin/audit-logs?action=rules.published&entity_type=rule_sets&from_date=2026-12-01&to_date=2026-12-31&limit=20&offset=0"
+    );
+    expect(withHeader).toEqual({ items: [sampleItem], total: 42 });
+
+    const withoutHeader = await mod.adminApi.listAuditLogs({ limit: 20, offset: 0 });
+    expect(withoutHeader).toEqual({ items: [sampleItem], total: null });
+  });
 });

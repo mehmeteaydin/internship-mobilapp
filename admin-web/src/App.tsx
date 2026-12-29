@@ -17,6 +17,7 @@ import {
 import {
   BookOpen,
   Calendar,
+  ClipboardList,
   FileText,
   GitBranch,
   History,
@@ -31,8 +32,14 @@ import { AuthProvider, formatApiError, useAuth } from "@/features/auth/AuthConte
 import { LoginPage } from "@/features/auth/LoginPage";
 import { RuleMatrixPage } from "@/features/rule-matrix/RuleMatrixPage";
 import type { RuleConfigV31 } from "@/features/rule-matrix/schema";
-import { computeNextDraftVersionTag } from "@/features/version-history/VersionHistoryPage";
+import { computeNextDraftVersionTag } from "@/features/version-history/versionTag";
 import { adminApi } from "@/lib/api/client";
+
+const LazyAuditLogsPage = lazy(() =>
+  import("@/features/audit-logs/AuditLogsPage").then((m) => ({
+    default: m.AuditLogsPage,
+  }))
+);
 
 const LazyFlowchartViewerPage = lazy(() =>
   import("@/features/flowchart-viewer/FlowchartViewerPage").then((m) => ({
@@ -73,6 +80,7 @@ const NAV_ITEMS: Array<{ to: string; label: string; icon: typeof Sliders }> = [
   { to: "/aliases", label: "İSG Takma Adları", icon: Tag },
   { to: "/templates", label: "Şablonlar", icon: FileText },
   { to: "/rag", label: "Bilgi Tabanı", icon: BookOpen },
+  { to: "/audit", label: "Denetim Kayıtları", icon: ClipboardList },
 ];
 
 function RuleSetsGuard({
@@ -335,7 +343,10 @@ function AdminShell() {
                   <LazyVersionHistoryPage
                     ruleSets={ruleSets}
                     onRefresh={async () => {
-                      await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+                      await Promise.all([
+                        qc.invalidateQueries({ queryKey: ["rule-sets"] }),
+                        qc.invalidateQueries({ queryKey: ["audit-logs"] }),
+                      ]);
                     }}
                   />
                 </Suspense>
@@ -395,6 +406,20 @@ function AdminShell() {
                 }
               >
                 <LazyRagKnowledgePage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/audit"
+            element={
+              <Suspense
+                fallback={
+                  <div className="rounded-lg border bg-white p-8 text-center text-sm text-slate-500">
+                    Sayfa yükleniyor...
+                  </div>
+                }
+              >
+                <LazyAuditLogsPage />
               </Suspense>
             }
           />

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcademicCalendarPage } from "@/features/academic-calendar/AcademicCalendarPage";
+import { AuditLogsPage } from "@/features/audit-logs/AuditLogsPage";
 import { AuthProvider } from "@/features/auth/AuthContext";
 import { LoginPage } from "@/features/auth/LoginPage";
 import { RuleMatrixPage } from "@/features/rule-matrix/RuleMatrixPage";
@@ -175,7 +176,7 @@ describe("admin-web page flows (E-06)", () => {
     );
   });
 
-  it("Publish flow runs simulate & diff, confirms publish, and labels delete draft icon button", async () => {
+  it("Publish flow starts with empty approval ref, auto-simulates diff, requires decision/date, and sends lock_version", async () => {
     const simSpy = vi.spyOn(adminApi, "simulateRuleSet").mockResolvedValue({
       baseline_rule_set_id: "rs-pub-1",
       draft_rule_set_id: "rs-draft-1",
@@ -204,18 +205,111 @@ describe("admin-web page flows (E-06)", () => {
 
     expect(screen.getByRole("button", { name: "v3.2.0-draft taslağını sil" })).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole("button", { name: /Simulate & Diff/i })[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Yayınla" }));
+
+    // Auto-simulates diff inside the publish dialog
     await waitFor(() => {
       expect(simSpy).toHaveBeenCalledWith("rs-draft-1");
-      expect(screen.getByText(/İSG 1 — 2. Sınıf Güz/i)).toBeTruthy();
+      expect(screen.getAllByText(/İSG 1 — 2. Sınıf Güz/i).length).toBeGreaterThanOrEqual(2);
     });
 
+    const refInput = screen.getByLabelText(/Komisyon Onay Referansı/i) as HTMLInputElement;
+    const confirmBtn = screen.getByRole("button", { name: "Onayla ve Yayınla" }) as HTMLButtonElement;
+    expect(refInput.value).toBe("");
+    expect(confirmBtn.disabled).toBe(true);
+
+    // Text without decision number or date stays disabled
+    fireEvent.change(refInput, { target: { value: "Komisyon onayı" } });
+    expect(confirmBtn.disabled).toBe(true);
+
+    // Entering a decision number enables publish and sends lock_version
+    fireEvent.change(refInput, { target: { value: "Karar No: 2026/12" } });
+    expect(confirmBtn.disabled).toBe(false);
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(pubSpy).toHaveBeenCalledWith("rs-draft-1", "Karar No: 2026/12", 2);
+      expect(onRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("Publish dialog handles 409 RULE_LOCK_CONFLICT with clear message and refresh action", async () => {
+    vi.spyOn(adminApi, "simulateRuleSet").mockResolvedValue({
+      baseline_rule_set_id: "rs-pub-1",
+      draft_rule_set_id: "rs-draft-1",
+      summary: { total_profiles: 1, changed_profiles: 0, unchanged_profiles: 1 },
+      profile_diffs: [],
+    });
+    vi.spyOn(adminApi, "publishRuleSet").mockRejectedValue(
+      new ApiClientError(409, {
+        code: "RULE_LOCK_CONFLICT",
+        message: "Taslak başka bir yönetici tarafından güncellendi.",
+      })
+    );
+    const onRefresh = vi.fn(async () => {});
+
+    renderWithQuery(
+      <VersionHistoryPage ruleSets={[DRAFT_RULE, PUBLISHED_RULE]} onRefresh={onRefresh} />
+    );
+
     fireEvent.click(screen.getByRole("button", { name: "Yayınla" }));
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Komisyon Onay Referansı/i)).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Komisyon Onay Referansı/i), {
+      target: { value: "29.12.2026" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Onayla ve Yayınla" }));
 
     await waitFor(() => {
-      expect(pubSpy).toHaveBeenCalledWith("rs-draft-1", expect.any(String));
+      expect(screen.getByText(/başka bir yönetici tarafından güncellendi/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Listeyi Yenile" }));
+    await waitFor(() => {
       expect(onRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("AuditLogsPage renders published rule entry and applies action/date filters", async () => {
+    const listSpy = vi.spyOn(adminApi, "listAuditLogs").mockResolvedValue({
+      items: [
+        {
+          id: "aud-1",
+          admin_id: "komisyon@erciyes.edu.tr",
+          action: "rules.published",
+          entity_type: "rule_sets",
+          entity_id: "rs-draft-1",
+          payload_summary: { version_tag: "v3.2.0", approved_by: "Karar No: 2026/12" },
+          created_at: "2026-12-29T10:30:00Z",
+        },
+      ],
+      total: 1,
+    });
+
+    renderWithQuery(<AuditLogsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("komisyon@erciyes.edu.tr")).toBeTruthy();
+      expect(screen.getByText(/v3\.2\.0/)).toBeTruthy();
+      expect(screen.getByText(/Karar No: 2026\/12/)).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText("İşlem Türü"), {
+      target: { value: "rules.published" },
+    });
+    fireEvent.change(screen.getByLabelText("Başlangıç Tarihi"), {
+      target: { value: "2026-12-01" },
+    });
+
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          action: "rules.published",
+          from_date: "2026-12-01",
+        })
+      );
     });
   });
 

@@ -5,6 +5,8 @@ import type {
   AdminUser,
   ApiErrorEnvelope,
   AssistantAskResponse,
+  AuditLogRecord,
+  AuditLogsPageResponse,
   CalendarDayRecord,
   CourseAliasRecord,
   DocumentTemplateRecord,
@@ -185,7 +187,11 @@ export async function parseErrorEnvelope(
   return fallback;
 }
 
-async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+async function requestWithResponse<T>(
+  path: string,
+  init: RequestInit = {},
+  retry = true
+): Promise<{ data: T; response: Response }> {
   const headers = new Headers(init.headers);
   if (!(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -216,7 +222,7 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   ) {
     const outcome = await tryRefreshAccessToken();
     if (outcome.ok) {
-      return request<T>(path, init, false);
+      return requestWithResponse<T>(path, init, false);
     }
     if (outcome.reason === "transient") {
       throw new ApiClientError(outcome.status, {
@@ -234,9 +240,14 @@ async function request<T>(path: string, init: RequestInit = {}, retry = true): P
   transientErrorHandler?.(null);
 
   if (res.status === 204) {
-    return undefined as T;
+    return { data: undefined as T, response: res };
   }
-  return (await res.json()) as T;
+  return { data: (await res.json()) as T, response: res };
+}
+
+async function request<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+  const { data } = await requestWithResponse<T>(path, init, retry);
+  return data;
 }
 
 export const adminApi = {
@@ -353,23 +364,121 @@ export const adminApi = {
     return request<SimulateDiffResponse>(`/api/v1/admin/rules/${id}/simulate`, { method: "POST" });
   },
 
-  async publishRuleSet(id: string, approvedBy: string): Promise<RuleSetRecord> {
+  async publishRuleSet(
+    id: string,
+    approvedBy: string,
+    lockVersion?: number
+  ): Promise<RuleSetRecord> {
     if (USE_MOCK) {
       const target = mockStore.ruleSets.find((r) => r.id === id);
       if (!target) {
         throw new ApiClientError(404, { code: "RULE_NOT_FOUND", message: "Kural seti bulunamadı." });
       }
+      if (target.status !== "DRAFT") {
+        throw new ApiClientError(409, {
+          code: "RULE_NOT_DRAFT",
+          message: "Yalnızca taslak sürümler yayınlanabilir.",
+        });
+      }
+      if (lockVersion !== undefined && target.lock_version !== lockVersion) {
+        throw new ApiClientError(409, {
+          code: "RULE_LOCK_CONFLICT",
+          message: "Taslak başka bir yönetici tarafından güncellendi; lütfen sayfayı yenileyip tekrar deneyin.",
+        });
+      }
+      const originalTag = target.version_tag;
+      const cleanTag = originalTag.replace(/-draft$/i, "").trim() || originalTag;
+      if (
+        cleanTag !== originalTag &&
+        mockStore.ruleSets.some((r) => r.id !== target.id && r.version_tag === cleanTag)
+      ) {
+        throw new ApiClientError(409, {
+          code: "RULE_VERSION_ALREADY_EXISTS",
+          message: `'${cleanTag}' kural sürüm etiketi zaten mevcut.`,
+        });
+      }
       for (const r of mockStore.ruleSets) {
         if (r.status === "PUBLISHED") r.status = "ARCHIVED";
       }
+      target.version_tag = cleanTag;
+      target.lock_version += 1;
       target.status = "PUBLISHED";
       target.approved_by = approvedBy;
+      mockStore.auditLogs.unshift({
+        id: `audit-${Date.now()}`,
+        admin_id: mockStore.admin.email,
+        action: "rules.published",
+        entity_type: "rule_sets",
+        entity_id: target.id,
+        payload_summary: {
+          version_tag: target.version_tag,
+          original_version_tag: originalTag,
+          approved_by: approvedBy,
+        },
+        created_at: new Date().toISOString(),
+      });
       return { ...target };
+    }
+    const body: { approved_by: string; lock_version?: number } = { approved_by: approvedBy };
+    if (lockVersion !== undefined) {
+      body.lock_version = lockVersion;
     }
     return request<RuleSetRecord>(`/api/v1/admin/rules/${id}/publish`, {
       method: "POST",
-      body: JSON.stringify({ approved_by: approvedBy }),
+      body: JSON.stringify(body),
     });
+  },
+
+  async listAuditLogs(params?: {
+    action?: string;
+    entity_type?: string;
+    from_date?: string;
+    to_date?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<AuditLogsPageResponse> {
+    if (USE_MOCK) {
+      let filtered = [...mockStore.auditLogs];
+      if (params?.action?.trim()) {
+        filtered = filtered.filter((item) => item.action === params.action?.trim());
+      }
+      if (params?.entity_type?.trim()) {
+        filtered = filtered.filter((item) => item.entity_type === params.entity_type?.trim());
+      }
+      if (params?.from_date?.trim()) {
+        const fromIso = `${params.from_date.trim()}T00:00:00Z`;
+        filtered = filtered.filter((item) => item.created_at >= fromIso);
+      }
+      if (params?.to_date?.trim()) {
+        const toIso = `${params.to_date.trim()}T23:59:59Z`;
+        filtered = filtered.filter((item) => item.created_at <= toIso);
+      }
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? 50;
+      return {
+        items: filtered.slice(offset, offset + limit),
+        total: filtered.length,
+      };
+    }
+
+    const search = new URLSearchParams();
+    if (params?.action?.trim()) search.set("action", params.action.trim());
+    if (params?.entity_type?.trim()) search.set("entity_type", params.entity_type.trim());
+    if (params?.from_date?.trim()) search.set("from_date", params.from_date.trim());
+    if (params?.to_date?.trim()) search.set("to_date", params.to_date.trim());
+    if (params?.limit !== undefined) search.set("limit", String(params.limit));
+    if (params?.offset !== undefined) search.set("offset", String(params.offset));
+    const qs = search.toString() ? `?${search.toString()}` : "";
+
+    const { data, response } = await requestWithResponse<AuditLogRecord[]>(
+      `/api/v1/admin/audit-logs${qs}`
+    );
+    const totalHeader = response.headers.get("X-Total-Count");
+    const parsedTotal = totalHeader !== null ? Number(totalHeader) : Number.NaN;
+    return {
+      items: data,
+      total: Number.isFinite(parsedTotal) && parsedTotal >= 0 ? parsedTotal : null,
+    };
   },
 
   async rollbackRuleSet(id: string): Promise<RuleSetRecord> {
