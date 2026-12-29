@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import math
+import threading
+import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, update
@@ -12,11 +16,77 @@ from app.core.errors import ApiError
 from app.modules.admin_auth.audit import write_audit_log
 from app.modules.admin_auth.models import AdminRefreshSession, AdminUser
 from app.modules.admin_auth.security import (
+    DUMMY_PASSWORD_HASH,
     create_access_token,
     generate_refresh_token,
     hash_refresh_token,
     verify_password,
 )
+
+
+class LoginBackoffTracker:
+    """Per-email exponential backoff tracker (no permanent lockout)."""
+
+    def __init__(
+        self,
+        *,
+        clock: Callable[[], float] | None = None,
+        free_attempts: int = 3,
+        base_delay_seconds: float = 2.0,
+        max_delay_seconds: float = 60.0,
+        max_entries: int = 10_000,
+    ) -> None:
+        self._clock = clock or time.monotonic
+        self.free_attempts = free_attempts
+        self.base_delay_seconds = base_delay_seconds
+        self.max_delay_seconds = max_delay_seconds
+        self.max_entries = max_entries
+        self._lock = threading.Lock()
+        # email -> (failure_count, blocked_until_monotonic, last_seen_monotonic)
+        self._state: dict[str, tuple[int, float, float]] = {}
+
+    def _evict_stale_locked(self, now: float) -> None:
+        stale_cutoff = now - max(self.max_delay_seconds * 2, 300.0)
+        stale_keys = [
+            key
+            for key, (_, blocked_until, last_seen) in self._state.items()
+            if blocked_until <= now and last_seen <= stale_cutoff
+        ]
+        for key in stale_keys:
+            del self._state[key]
+
+    def retry_after(self, email: str) -> int:
+        now = self._clock()
+        with self._lock:
+            entry = self._state.get(email)
+            if entry is None:
+                return 0
+            _, blocked_until, _ = entry
+            if blocked_until <= now:
+                return 0
+            return max(1, math.ceil(blocked_until - now))
+
+    def record_failure(self, email: str) -> int:
+        now = self._clock()
+        with self._lock:
+            if len(self._state) >= self.max_entries:
+                self._evict_stale_locked(now)
+            prev = self._state.get(email)
+            failures = (prev[0] if prev is not None else 0) + 1
+            if failures < self.free_attempts:
+                self._state[email] = (failures, 0.0, now)
+                return 0
+            exponent = failures - self.free_attempts
+            delay = min(self.max_delay_seconds, self.base_delay_seconds * (2**exponent))
+            self._state[email] = (failures, now + delay, now)
+            return max(1, math.ceil(delay))
+
+    def reset(self, email: str) -> None:
+        with self._lock:
+            self._state.pop(email, None)
+
+
+_DEFAULT_LOGIN_BACKOFF = LoginBackoffTracker()
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -28,9 +98,16 @@ def _as_utc(dt: datetime) -> datetime:
 class AdminAuthService:
     """Service layer handling admin login, refresh rotation with family reuse detection, and logout."""
 
-    def __init__(self, db: AsyncSession, settings: Settings) -> None:
+    def __init__(
+        self,
+        db: AsyncSession,
+        settings: Settings,
+        *,
+        login_backoff: LoginBackoffTracker | None = None,
+    ) -> None:
         self.db = db
         self.settings = settings
+        self.login_backoff = login_backoff if login_backoff is not None else _DEFAULT_LOGIN_BACKOFF
 
     async def _revoke_family(self, family_id: str, *, revoked_at: datetime) -> None:
         stmt = (
@@ -53,14 +130,30 @@ class AdminAuthService:
         current = now or utcnow()
         normalized_email = email.strip().lower()
 
+        wait_seconds = self.login_backoff.retry_after(normalized_email)
+        if wait_seconds > 0:
+            raise ApiError(
+                status_code=429,
+                code="LOGIN_BACKOFF_ACTIVE",
+                message="Çok fazla başarısız giriş denemesi yapıldı. Lütfen kısa süre sonra tekrar deneyin.",
+                details={"retry_after_seconds": wait_seconds},
+                headers={"Retry-After": str(wait_seconds)},
+            )
+
         stmt = select(AdminUser).where(AdminUser.email == normalized_email)
         admin = (await self.db.execute(stmt)).scalar_one_or_none()
-        if admin is None or not verify_password(password, admin.password_hash):
+        # Always run scrypt verification to prevent email-enumeration timing leaks.
+        candidate_hash = admin.password_hash if admin is not None else DUMMY_PASSWORD_HASH
+        password_ok = verify_password(password, candidate_hash)
+        if admin is None or not password_ok:
+            self.login_backoff.record_failure(normalized_email)
             raise ApiError(
                 status_code=401,
                 code="INVALID_CREDENTIALS",
                 message="Geçersiz e-posta veya parola.",
             )
+
+        self.login_backoff.reset(normalized_email)
 
         if not admin.is_active:
             raise ApiError(
@@ -116,7 +209,11 @@ class AdminAuthService:
             )
 
         token_hash = hash_refresh_token(raw_refresh_token)
-        stmt = select(AdminRefreshSession).where(AdminRefreshSession.token_hash == token_hash)
+        stmt = (
+            select(AdminRefreshSession)
+            .where(AdminRefreshSession.token_hash == token_hash)
+            .with_for_update()
+        )
         session = (await self.db.execute(stmt)).scalar_one_or_none()
         if session is None:
             raise ApiError(
@@ -198,7 +295,11 @@ class AdminAuthService:
             return
         current = now or utcnow()
         token_hash = hash_refresh_token(raw_refresh_token)
-        stmt = select(AdminRefreshSession).where(AdminRefreshSession.token_hash == token_hash)
+        stmt = (
+            select(AdminRefreshSession)
+            .where(AdminRefreshSession.token_hash == token_hash)
+            .with_for_update()
+        )
         session = (await self.db.execute(stmt)).scalar_one_or_none()
         if session is None:
             return

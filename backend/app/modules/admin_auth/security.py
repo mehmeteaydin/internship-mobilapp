@@ -74,6 +74,10 @@ def hash_refresh_token(raw_token: str) -> str:
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
 
 
+# Precomputed once at import time so unknown-email logins perform the same scrypt work.
+DUMMY_PASSWORD_HASH: str = hash_password("dummy-timing-equalizer-staj-yardimcisi")
+
+
 def create_access_token(
     *,
     admin_id: str,
