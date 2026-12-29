@@ -175,3 +175,18 @@ export interface RagUrlSyncResponse {
   parsed_items: number;
   reindex_job: RagReindexJobRecord | null;
 }
+
+export interface AuditLogRecord {
+  id: string;
+  admin_id: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  payload_summary: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface AuditLogsPageResponse {
+  items: AuditLogRecord[];
+  total: number | null;
+}

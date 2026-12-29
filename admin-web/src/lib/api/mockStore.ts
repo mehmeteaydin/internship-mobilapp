@@ -4,6 +4,7 @@ import type {
   AcademicPeriodRecord,
   AdminUser,
   AssistantAskResponse,
+  AuditLogRecord,
   CalendarDayRecord,
   CourseAliasRecord,
   DocumentTemplateRecord,
@@ -55,6 +56,7 @@ interface MockStoreState {
   templates: DocumentTemplateRecord[];
   ragSources: RagSourceRecord[];
   ragJobs: RagReindexJobRecord[];
+  auditLogs: AuditLogRecord[];
   simulateAgainstPublished: (draftId: string) => SimulateDiffResponse;
   mockAskAssistant: (question: string) => AssistantAskResponse;
 }
@@ -660,6 +662,22 @@ export const mockStore: MockStoreState = {
       error_code: null,
       error_summary: null,
       result_summary: { indexed_sources: 2, indexed_chunks: 63 },
+    },
+  ],
+
+  auditLogs: [
+    {
+      id: "audit-seed-1",
+      admin_id: "komisyon.admin@univ.edu.tr",
+      action: "rules.published",
+      entity_type: "rule_sets",
+      entity_id: "ruleset-v3-1-0",
+      payload_summary: {
+        version_tag: "v3.1.0",
+        original_version_tag: "v3.1.0-draft",
+        approved_by: "Komisyon Kararı No: 2026/01",
+      },
+      created_at: "2026-11-24T09:00:00Z",
     },
   ],
 

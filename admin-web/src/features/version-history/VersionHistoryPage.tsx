@@ -6,24 +6,23 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Alert, Dialog, Table } from "@/components/ui/primitives";
-import { adminApi } from "@/lib/api/client";
+import { adminApi, ApiClientError } from "@/lib/api/client";
 import type { RuleSetRecord, SimulateDiffResponse } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
+import { computeNextDraftVersionTag } from "./versionTag";
 
-export function computeNextDraftVersionTag(ruleSets: RuleSetRecord[]): string {
-  const existingTags = new Set(ruleSets.map((r) => r.version_tag));
-  let maxMinor = 1;
-  for (const rs of ruleSets) {
-    const match = /^v3\.(\d+)\./.exec(rs.version_tag);
-    if (match) {
-      maxMinor = Math.max(maxMinor, Number(match[1]));
-    }
-  }
-  let candidateMinor = maxMinor + 1;
-  while (existingTags.has(`v3.${candidateMinor}.0-draft`)) {
-    candidateMinor += 1;
-  }
-  return `v3.${candidateMinor}.0-draft`;
+export { computeNextDraftVersionTag };
+
+export function isValidApprovalReference(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length < 4) return false;
+  const hasDate =
+    /\b\d{1,2}[./-]\d{1,2}[./-]\d{4}\b/.test(trimmed) ||
+    /\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/.test(trimmed);
+  const hasDecisionNumber =
+    /\b\d{4}\s*\/\s*\d+\b/.test(trimmed) ||
+    /\b(?:karar|no|sayı|sayi|toplantı|toplanti)\b[^0-9]{0,12}\d+/i.test(trimmed);
+  return hasDate || hasDecisionNumber;
 }
 
 export function VersionHistoryPage({
@@ -35,11 +34,16 @@ export function VersionHistoryPage({
 }) {
   const [simResult, setSimResult] = useState<SimulateDiffResponse | null>(null);
   const [publishTarget, setPublishTarget] = useState<RuleSetRecord | null>(null);
+  const [publishSimResult, setPublishSimResult] = useState<SimulateDiffResponse | null>(null);
+  const [publishSimLoading, setPublishSimLoading] = useState(false);
+  const [publishSimError, setPublishSimError] = useState<string | null>(null);
+  const [publishDialogError, setPublishDialogError] = useState<string | null>(null);
+  const [publishLockConflict, setPublishLockConflict] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<RuleSetRecord | null>(null);
   const [rollbackTarget, setRollbackTarget] = useState<RuleSetRecord | null>(null);
   const [draftSource, setDraftSource] = useState<RuleSetRecord | null>(null);
   const [draftTag, setDraftTag] = useState("");
-  const [approvedBy, setApprovedBy] = useState("Bölüm Staj Komisyonu (Yazılı Onay)");
+  const [approvedBy, setApprovedBy] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -50,13 +54,37 @@ export function VersionHistoryPage({
   });
 
   const publishMutation = useMutation({
-    mutationFn: ({ id, ref }: { id: string; ref: string }) => adminApi.publishRuleSet(id, ref),
-    onSuccess: async (_, vars) => {
-      setStatusMsg(`${publishTarget?.version_tag ?? vars.id} sürümü yayınlandı.`);
+    mutationFn: ({ id, ref, lockVersion }: { id: string; ref: string; lockVersion: number }) =>
+      adminApi.publishRuleSet(id, ref, lockVersion),
+    onSuccess: async (published) => {
+      setStatusMsg(`${published.version_tag} sürümü yayınlandı.`);
       setPublishTarget(null);
+      setApprovedBy("");
+      setPublishDialogError(null);
+      setPublishLockConflict(false);
+      setPublishSimResult(null);
       await onRefresh();
     },
-    onError: (err) => setErrorMsg(formatApiError(err)),
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.status === 409 && err.envelope.code === "RULE_LOCK_CONFLICT") {
+        setPublishLockConflict(true);
+        setPublishDialogError(
+          "Taslak başka bir yönetici tarafından güncellendi. Yayınlamadan önce listeyi yenileyip güncel sürümü kontrol edin."
+        );
+        return;
+      }
+      if (
+        err instanceof ApiClientError &&
+        err.status === 409 &&
+        err.envelope.code === "RULE_VERSION_ALREADY_EXISTS"
+      ) {
+        setPublishDialogError(
+          `Bu sürüm etiketi zaten kullanılıyor. Lütfen taslağı yeni bir etiketle oluşturun. (${err.envelope.message})`
+        );
+        return;
+      }
+      setPublishDialogError(formatApiError(err));
+    },
   });
 
   const rollbackMutation = useMutation({
@@ -97,15 +125,54 @@ export function VersionHistoryPage({
     deleteDraftMutation.isPending ||
     createDraftMutation.isPending;
 
+  const runPublishSimulation = async (draftId: string) => {
+    setPublishSimLoading(true);
+    setPublishSimError(null);
+    setPublishSimResult(null);
+    try {
+      const res = await adminApi.simulateRuleSet(draftId);
+      setPublishSimResult(res);
+      setSimResult(res);
+    } catch (err) {
+      setPublishSimError(formatApiError(err));
+    } finally {
+      setPublishSimLoading(false);
+    }
+  };
+
+  const openPublishDialog = (rs: RuleSetRecord) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setApprovedBy("");
+    setPublishDialogError(null);
+    setPublishLockConflict(false);
+    setPublishTarget(rs);
+    void runPublishSimulation(rs.id);
+  };
+
+  const closePublishDialog = () => {
+    setPublishTarget(null);
+    setApprovedBy("");
+    setPublishDialogError(null);
+    setPublishLockConflict(false);
+    setPublishSimResult(null);
+    setPublishSimError(null);
+  };
+
   const handleSimulate = (id: string) => {
     setErrorMsg(null);
     simulateMutation.mutate(id);
   };
 
   const handlePublish = () => {
-    if (!publishTarget) return;
-    setErrorMsg(null);
-    publishMutation.mutate({ id: publishTarget.id, ref: approvedBy });
+    if (!publishTarget || !isValidApprovalReference(approvedBy)) return;
+    setPublishDialogError(null);
+    setPublishLockConflict(false);
+    publishMutation.mutate({
+      id: publishTarget.id,
+      ref: approvedBy.trim(),
+      lockVersion: publishTarget.lock_version,
+    });
   };
 
   const handleRollback = (rs: RuleSetRecord) => {
@@ -137,6 +204,9 @@ export function VersionHistoryPage({
     setStatusMsg(null);
     createDraftMutation.mutate({ sourceId: draftSource.id, tag: cleanTag });
   };
+
+  const approvalValid = isValidApprovalReference(approvedBy);
+  const changedDiffRows = (publishSimResult?.profile_diffs ?? []).filter((row) => row.changed);
 
   return (
     <div className="space-y-6">
@@ -188,7 +258,7 @@ export function VersionHistoryPage({
                     </Button>
                     {rs.status === "DRAFT" ? (
                       <>
-                        <Button size="sm" disabled={anyPending} onClick={() => setPublishTarget(rs)}>
+                        <Button size="sm" disabled={anyPending} onClick={() => openPublishDialog(rs)}>
                           <CheckCircle2 className="h-3.5 w-3.5" /> Yayınla
                         </Button>
                         <Button
@@ -274,22 +344,105 @@ export function VersionHistoryPage({
 
       <Dialog
         open={Boolean(publishTarget)}
-        onClose={() => setPublishTarget(null)}
+        onClose={closePublishDialog}
         title={`Kural Sürümünü Yayınla (${publishTarget?.version_tag})`}
       >
         <div className="space-y-4">
           <Alert variant="warning">
             Yayınlama sonrası yeni belgeler bu sürümle doğrulanır; önceki taslak değerlendirmelerinin yenilenmesi gerekir.
           </Alert>
-          <div>
-            <Label>Komisyon Onay Referansı</Label>
-            <Input value={approvedBy} onChange={(e) => setApprovedBy(e.target.value)} />
+
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">Yayın Öncesi Simülasyon Farkı</span>
+              {publishSimResult && (
+                <Badge variant={publishSimResult.summary.changed_profiles > 0 ? "warning" : "success"}>
+                  {publishSimResult.summary.changed_profiles}/{publishSimResult.summary.total_profiles} Profil Değişti
+                </Badge>
+              )}
+            </div>
+            {publishSimLoading && (
+              <p className="text-xs text-slate-500">Simülasyon farkı hesaplanıyor...</p>
+            )}
+            {publishSimError && (
+              <div className="flex items-center justify-between gap-2 text-xs text-red-700">
+                <span>Simülasyon alınamadı: {publishSimError}</span>
+                {publishTarget && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void runPublishSimulation(publishTarget.id)}
+                  >
+                    Tekrar Dene
+                  </Button>
+                )}
+              </div>
+            )}
+            {!publishSimLoading && !publishSimError && publishSimResult && (
+              changedDiffRows.length === 0 ? (
+                <p className="text-xs text-slate-600">
+                  Mevcut yayındaki sürüme göre değişen öğrenci profili bulunmuyor.
+                </p>
+              ) : (
+                <ul className="max-h-36 space-y-1 overflow-auto text-xs text-slate-700">
+                  {changedDiffRows.map((row) => (
+                    <li key={row.profile_id} className="rounded border bg-white px-2.5 py-1.5">
+                      <strong>{row.profile_label}:</strong>{" "}
+                      {row.affected_periods.length > 0
+                        ? row.affected_periods
+                            .map((p) => `${p.period} (${p.before} → ${p.after})`)
+                            .join(", ")
+                        : `${row.before_status} → ${row.after_status}`}
+                    </li>
+                  ))}
+                </ul>
+              )
+            )}
           </div>
+
+          {publishDialogError && (
+            <Alert variant="danger" className="space-y-2">
+              <p>{publishDialogError}</p>
+              {publishLockConflict && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    closePublishDialog();
+                    await onRefresh();
+                  }}
+                >
+                  Listeyi Yenile
+                </Button>
+              )}
+            </Alert>
+          )}
+
+          <div className="space-y-1">
+            <Label htmlFor="publish-approval-ref">
+              Komisyon Onay Referansı (Karar No veya Tarih)
+            </Label>
+            <Input
+              id="publish-approval-ref"
+              placeholder="Örn: Karar No: 2026/12 veya 29.12.2026"
+              value={approvedBy}
+              onChange={(e) => setApprovedBy(e.target.value)}
+            />
+            {approvedBy.trim().length > 0 && !approvalValid && (
+              <p className="text-xs text-amber-700">
+                Lütfen karar numarası (ör. 2026/12) veya tarih (ör. 29.12.2026) içeren bir onay referansı yazın.
+              </p>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setPublishTarget(null)}>
+            <Button variant="outline" onClick={closePublishDialog}>
               İptal
             </Button>
-            <Button disabled={publishMutation.isPending} onClick={handlePublish}>
+            <Button
+              disabled={!approvalValid || publishSimLoading || publishMutation.isPending}
+              onClick={handlePublish}
+            >
               {publishMutation.isPending ? "Yayınlanıyor..." : "Onayla ve Yayınla"}
             </Button>
           </div>
