@@ -155,6 +155,8 @@ class StudentEligibilityInput(BaseModel):
     only_internship_remaining: bool = False
     target_periods: list[str] | None = None
     evaluation_date: date | None = None
+    exclude_past_periods: bool = False
+    closed_period_ids: list[str] = Field(default_factory=list)
 
 
 class PeriodEvaluation(BaseModel):

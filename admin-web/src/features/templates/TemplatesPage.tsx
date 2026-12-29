@@ -1,11 +1,11 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Download, Archive, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
-import { Alert, Table } from "@/components/ui/primitives";
+import { Alert, Dialog, Switch, Table } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/client";
 import type { DocumentTemplateRecord } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
@@ -39,9 +39,12 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export function TemplatesPage() {
+  const qc = useQueryClient();
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [archiveTarget, setArchiveTarget] = useState<DocumentTemplateRecord | null>(null);
   const query = useQuery({
-    queryKey: ["document-templates"],
-    queryFn: () => adminApi.listTemplates(),
+    queryKey: ["document-templates", includeArchived],
+    queryFn: () => adminApi.listTemplates(includeArchived),
   });
 
   const [templateKey, setTemplateKey] = useState("erciyes_mandatory_internship_form");
@@ -51,7 +54,36 @@ export function TemplatesPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const handleUpload = async () => {
+  const uploadMutation = useMutation({
+    mutationFn: (fd: FormData) => adminApi.uploadTemplate(fd),
+    onSuccess: async () => {
+      setMessage("Yeni şablon sürümü doğrulandı ve yüklendi.");
+      setFile(null);
+      await qc.invalidateQueries({ queryKey: ["document-templates"] });
+    },
+    onError: (err) => setError(formatApiError(err)),
+  });
+
+  const activateMutation = useMutation({
+    mutationFn: (tpl: DocumentTemplateRecord) => adminApi.activateTemplate(tpl.id),
+    onSuccess: async (_, tpl) => {
+      setMessage(`${tpl.name} (v${tpl.version}) aktif şablon yapıldı.`);
+      await qc.invalidateQueries({ queryKey: ["document-templates"] });
+    },
+    onError: (err) => setError(formatApiError(err)),
+  });
+
+  const archiveMutation = useMutation({
+    mutationFn: (id: string) => adminApi.archiveTemplate(id),
+    onSuccess: async () => {
+      setMessage("Şablon arşivlendi.");
+      setArchiveTarget(null);
+      await qc.invalidateQueries({ queryKey: ["document-templates"] });
+    },
+    onError: (err) => setError(formatApiError(err)),
+  });
+
+  const handleUpload = () => {
     setError(null);
     setMessage(null);
     if (!name.trim() || !version.trim()) {
@@ -67,14 +99,7 @@ export function TemplatesPage() {
     fd.append("name", name.trim());
     fd.append("version", version.trim());
     fd.append("file", file);
-    try {
-      await adminApi.uploadTemplate(fd);
-      setMessage("Yeni şablon sürümü doğrulandı ve yüklendi.");
-      setFile(null);
-      await query.refetch();
-    } catch (err) {
-      setError(formatApiError(err));
-    }
+    uploadMutation.mutate(fd);
   };
 
   const handleDownload = async (tpl: DocumentTemplateRecord) => {
@@ -133,10 +158,16 @@ export function TemplatesPage() {
               />
             </div>
             <div className="flex items-end">
-              <Button className="w-full" onClick={handleUpload}>
-                <Upload className="h-4 w-4" /> Şablon Yükle
+              <Button className="w-full" onClick={handleUpload} disabled={uploadMutation.isPending}>
+                <Upload className="h-4 w-4" />
+                {uploadMutation.isPending ? "Yükleniyor..." : "Şablon Yükle"}
               </Button>
             </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
+            <Label>Arşivlenenleri Göster</Label>
           </div>
 
           <Table>
@@ -152,7 +183,7 @@ export function TemplatesPage() {
             </thead>
             <tbody>
               {(query.data ?? [])
-                .filter((t) => !t.archived_at)
+                .filter((t) => includeArchived || !t.archived_at)
                 .map((tpl) => {
                   const fmt = (
                     tpl.file_format ?? (tpl.file_path.toLowerCase().endsWith(".pdf") ? "pdf" : "docx")
@@ -173,8 +204,20 @@ export function TemplatesPage() {
                         </div>
                       </td>
                       <td className="py-2.5 pr-3">
-                        <Badge variant={tpl.is_active ? "success" : "outline"}>
-                          {tpl.is_active ? "AKTİF ŞABLON" : "Pasif"}
+                        <Badge
+                          variant={
+                            tpl.archived_at
+                              ? "outline"
+                              : tpl.is_active
+                                ? "success"
+                                : "outline"
+                          }
+                        >
+                          {tpl.archived_at
+                            ? "ARŞİVLİ"
+                            : tpl.is_active
+                              ? "AKTİF ŞABLON"
+                              : "Pasif"}
                         </Badge>
                       </td>
                       <td className="py-2.5 pr-3 text-xs">
@@ -191,20 +234,15 @@ export function TemplatesPage() {
                         <Button variant="outline" size="sm" onClick={() => void handleDownload(tpl)}>
                           <Download className="h-3.5 w-3.5" /> İndir
                         </Button>
-                      {!tpl.is_active && (
+                      {!tpl.is_active && !tpl.archived_at && (
                         <>
                           <Button
                             size="sm"
-                            onClick={async () => {
+                            disabled={activateMutation.isPending || archiveMutation.isPending}
+                            onClick={() => {
                               setError(null);
                               setMessage(null);
-                              try {
-                                await adminApi.activateTemplate(tpl.id);
-                                setMessage(`${tpl.name} (v${tpl.version}) aktif şablon yapıldı.`);
-                                await query.refetch();
-                              } catch (err) {
-                                setError(formatApiError(err));
-                              }
+                              activateMutation.mutate(tpl);
                             }}
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" /> Aktifleştir
@@ -212,15 +250,9 @@ export function TemplatesPage() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={async () => {
-                              setError(null);
-                              try {
-                                await adminApi.archiveTemplate(tpl.id);
-                                await query.refetch();
-                              } catch (err) {
-                                setError(formatApiError(err));
-                              }
-                            }}
+                            disabled={activateMutation.isPending || archiveMutation.isPending}
+                            onClick={() => setArchiveTarget(tpl)}
+                            title="Şablonu Arşivle"
                           >
                             <Archive className="h-4 w-4 text-red-600" />
                           </Button>
@@ -234,6 +266,35 @@ export function TemplatesPage() {
           </Table>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(archiveTarget)}
+        onClose={() => setArchiveTarget(null)}
+        title="Şablonu Arşivle"
+      >
+        <div className="space-y-4">
+          <Alert variant="warning">
+            <strong>{archiveTarget?.name}</strong> (v{archiveTarget?.version}) arşivlenecek ve aktif listeden çıkarılacaktır.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setArchiveTarget(null)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={archiveMutation.isPending}
+              onClick={() => {
+                if (!archiveTarget) return;
+                setError(null);
+                setMessage(null);
+                archiveMutation.mutate(archiveTarget.id);
+              }}
+            >
+              {archiveMutation.isPending ? "Arşivleniyor..." : "Arşivlemeyi Onayla"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

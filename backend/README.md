@@ -62,10 +62,32 @@ chmod +x run.sh
 - `SEED_ADMIN_EMAIL` (varsayılan: `komisyon.admin@univ.edu.tr`)
 - `SEED_ADMIN_PASSWORD` (varsayılan: `Admin12345!`)
 
-İlk yöneticiyi tek başına oluşturmak için CLI:
+İlk yöneticiyi tek başına oluşturmak için CLI (`bootstrap.py` yalnızca ortam değişkenlerini okur):
 ```bash
-.venv/bin/python -m app.modules.admin_auth.bootstrap --email komisyon.admin@univ.edu.tr --password StrongPassword123!
+BOOTSTRAP_ADMIN_EMAIL=komisyon.admin@erciyes.edu.tr \
+BOOTSTRAP_ADMIN_PASSWORD='StrongPassword123!' \
+.venv/bin/python -m app.modules.admin_auth.bootstrap
 ```
+
+### Üretim (Production) Kurulumu (`docker-compose.prod.yml`)
+1. `.env.prod` dosyasını hazırlayın (`POSTGRES_PASSWORD`, `DATABASE_URL`, `ADMIN_JWT_SECRET` ≥ 32 byte, `HMAC_ACTIVE_KID`, `HMAC_KEYS_JSON` ≥ 32 byte, `CORS_ORIGINS`, `TRUSTED_PROXY_IPS`). `APP_ENV=production` iken varsayılan `change_me*` anahtarlar reddedilir.
+2. TLS sertifikalarını `backend/deploy/certs/fullchain.pem` ve `backend/deploy/certs/privkey.pem` yoluna koyun (veya `TLS_CERTS_DIR` ile başka dizin belirtin). `nginx.conf` 80 → 443 HTTPS yönlendirmesi yapar ve CSP dâhil güvenlik başlıklarını ekler. TLS dış bir yük dengeleyici/ingress üzerinde sonlandırılacaksa `nginx.conf` içinde yalnızca iç HTTP dinlenecek şekilde uyarlayın.
+3. Yığını başlatın (`migrate` servisi `alembic upgrade head` çalıştırdıktan sonra `api` ve `rag-worker` açılır):
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+   ```
+4. İlk yöneticiyi oluşturun:
+   ```bash
+   docker compose -f docker-compose.prod.yml --env-file .env.prod exec \
+     -e BOOTSTRAP_ADMIN_EMAIL=komisyon.admin@erciyes.edu.tr \
+     -e BOOTSTRAP_ADMIN_PASSWORD='StrongPassword123!' \
+     api python -m app.modules.admin_auth.bootstrap
+   ```
+5. `scripts/seed_dev_data.py` güvenlik gereği `APP_ENV=production` iken **çalışmaz** (hata verip çıkar). Üretimde ilk girişten sonra **Admin Paneli** üzerinden şu sırayla gerçek verileri tanımlayın:
+   - Akademik dönemler ve tatil günleri (`academic_periods`, `calendar_days`)
+   - Ders takma adları (`course_aliases`) ve onaylı kural seti (`rule_sets` → yayınla)
+   - Resmî başvuru/kontrol şablonları (`document_templates` → yükle ve aktive et)
+   - Doğrulanmış Erciyes RAG kaynakları (`rag_sources` → reindex başlat)
 
 ### Yedekleme ve Geri Yükleme Testi (`scripts/backup_restore_db.sh`)
 ```bash

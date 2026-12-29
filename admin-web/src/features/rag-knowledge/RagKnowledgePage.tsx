@@ -1,19 +1,25 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Archive, MessageSquare, Plus, RefreshCw, Send } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Archive, Eye, MessageSquare, Plus, RefreshCw, Send } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
-import { Alert, Table } from "@/components/ui/primitives";
+import { Alert, Dialog, Switch, Table } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/client";
-import type { AssistantAskResponse } from "@/lib/api/types";
+import type { AssistantAskResponse, RagSourceRecord } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
 
 export function RagKnowledgePage() {
+  const qc = useQueryClient();
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [detailSource, setDetailSource] = useState<RagSourceRecord | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<{ id: string; source_title: string } | null>(
+    null
+  );
   const sourcesQuery = useQuery({
-    queryKey: ["rag-sources"],
-    queryFn: () => adminApi.listRagSources(),
+    queryKey: ["rag-sources", includeArchived],
+    queryFn: () => adminApi.listRagSources(includeArchived),
   });
   const jobsQuery = useQuery({
     queryKey: ["rag-jobs"],
@@ -25,7 +31,7 @@ export function RagKnowledgePage() {
   });
 
   const [sourceTitle, setSourceTitle] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("https://bilgisayar.univ.edu.tr/duyuru");
+  const [sourceUrl, setSourceUrl] = useState("https://ym.erciyes.edu.tr/tr/duyuru");
   const [sourceType, setSourceType] = useState<"DIRECTIVE" | "COMMITTEE_RULE" | "FAQ">("COMMITTEE_RULE");
   const [priority, setPriority] = useState<1 | 2 | 3>(2);
   const [sourceVersion, setSourceVersion] = useState("2026.3");
@@ -36,14 +42,9 @@ export function RagKnowledgePage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const handleCreateSource = async () => {
-    setErr(null);
-    if (!sourceTitle.trim() || rawContent.trim().length < 10) {
-      setErr("Kaynak başlığı ve en az 10 karakter içerik zorunludur.");
-      return;
-    }
-    try {
-      await adminApi.createRagSource({
+  const createSourceMutation = useMutation({
+    mutationFn: () =>
+      adminApi.createRagSource({
         source_title: sourceTitle,
         source_url: sourceUrl,
         source_type: sourceType,
@@ -51,52 +52,93 @@ export function RagKnowledgePage() {
         published_at: new Date().toISOString(),
         source_version: sourceVersion,
         raw_content: rawContent,
-      });
+      }),
+    onSuccess: async () => {
       setSourceTitle("");
       setRawContent("");
       setMsg("Yeni resmî RAG kaynağı eklendi. Değişikliklerin yansıması için Reindex başlatın.");
-      await sourcesQuery.refetch();
+      await qc.invalidateQueries({ queryKey: ["rag-sources"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const archiveSourceMutation = useMutation({
+    mutationFn: (src: { id: string; source_title: string }) => adminApi.archiveRagSource(src.id),
+    onSuccess: async (_, src) => {
+      setMsg(`${src.source_title} arşivlendi.`);
+      setArchiveTarget(null);
+      await qc.invalidateQueries({ queryKey: ["rag-sources"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const handleOpenDetail = async (id: string) => {
+    setErr(null);
+    try {
+      const detail = await adminApi.getRagSourceDetail(id);
+      setDetailSource(detail);
     } catch (e) {
       setErr(formatApiError(e));
     }
   };
 
-  const handleTriggerReindex = async () => {
-    setErr(null);
-    try {
-      const job = await adminApi.enqueueRagReindex();
+  const reindexMutation = useMutation({
+    mutationFn: () => adminApi.enqueueRagReindex(),
+    onSuccess: async (job) => {
       setMsg(`Reindex işi kuyruğa alındı (202 Accepted): ${job.id}`);
-      await jobsQuery.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
-  };
+      await qc.invalidateQueries({ queryKey: ["rag-jobs"] });
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
 
-  const handleOfficialSync = async (preset: "staj_sss" | "staj_ilkeleri") => {
-    setErr(null);
-    try {
-      const res = await adminApi.syncRagSourceUrl(preset);
+  const syncMutation = useMutation({
+    mutationFn: (preset: "staj_sss" | "staj_ilkeleri") => adminApi.syncRagSourceUrl(preset),
+    onSuccess: async (res, preset) => {
       const label = preset === "staj_sss" ? "Erciyes Staj SSS" : "Erciyes Staj İlkeleri";
       setMsg(
         res.changed
           ? `${label} güncellendi (${res.parsed_items} başlık). Reindex kuyruğa alındı.`
           : `${label} kontrol edildi (${res.parsed_items} başlık); içerik zaten güncel.`
       );
-      await sourcesQuery.refetch();
-      await jobsQuery.refetch();
-    } catch (e) {
-      setErr(formatApiError(e));
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["rag-sources"] }),
+        qc.invalidateQueries({ queryKey: ["rag-jobs"] }),
+      ]);
+    },
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const askMutation = useMutation({
+    mutationFn: (q: string) => adminApi.askAssistant(q),
+    onSuccess: (res) => setAskResult(res),
+    onError: (e) => setErr(formatApiError(e)),
+  });
+
+  const handleCreateSource = () => {
+    setErr(null);
+    setMsg(null);
+    if (!sourceTitle.trim() || rawContent.trim().length < 10) {
+      setErr("Kaynak başlığı ve en az 10 karakter içerik zorunludur.");
+      return;
     }
+    createSourceMutation.mutate();
   };
 
-  const handleAsk = async () => {
+  const handleTriggerReindex = () => {
     setErr(null);
-    try {
-      const res = await adminApi.askAssistant(question);
-      setAskResult(res);
-    } catch (e) {
-      setErr(formatApiError(e));
-    }
+    setMsg(null);
+    reindexMutation.mutate();
+  };
+
+  const handleOfficialSync = (preset: "staj_sss" | "staj_ilkeleri") => {
+    setErr(null);
+    setMsg(null);
+    syncMutation.mutate(preset);
+  };
+
+  const handleAsk = () => {
+    setErr(null);
+    askMutation.mutate(question);
   };
 
   return (
@@ -113,14 +155,23 @@ export function RagKnowledgePage() {
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" onClick={() => handleOfficialSync("staj_sss")}>
+            <Button
+              variant="outline"
+              disabled={syncMutation.isPending}
+              onClick={() => handleOfficialSync("staj_sss")}
+            >
               <RefreshCw className="h-4 w-4" /> Erciyes Staj SSS Senkronize Et
             </Button>
-            <Button variant="outline" onClick={() => handleOfficialSync("staj_ilkeleri")}>
+            <Button
+              variant="outline"
+              disabled={syncMutation.isPending}
+              onClick={() => handleOfficialSync("staj_ilkeleri")}
+            >
               <RefreshCw className="h-4 w-4" /> Staj İlkeleri Senkronize Et
             </Button>
-            <Button onClick={handleTriggerReindex}>
-              <RefreshCw className="h-4 w-4" /> Manuel Reindex Başlat (`202`)
+            <Button disabled={reindexMutation.isPending} onClick={handleTriggerReindex}>
+              <RefreshCw className="h-4 w-4" />
+              {reindexMutation.isPending ? "Başlatılıyor..." : "Manuel Reindex Başlat (`202`)"}
             </Button>
           </div>
         </CardHeader>
@@ -175,10 +226,16 @@ export function RagKnowledgePage() {
               />
             </div>
             <div className="md:col-span-3 flex justify-end">
-              <Button onClick={handleCreateSource}>
-                <Plus className="h-4 w-4" /> Kaynak Ekle
+              <Button disabled={createSourceMutation.isPending} onClick={handleCreateSource}>
+                <Plus className="h-4 w-4" />
+                {createSourceMutation.isPending ? "Ekleniyor..." : "Kaynak Ekle"}
               </Button>
             </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <Switch checked={includeArchived} onCheckedChange={setIncludeArchived} />
+            <Label>Arşivlenenleri Göster</Label>
           </div>
 
           <Table>
@@ -188,7 +245,7 @@ export function RagKnowledgePage() {
                 <th className="py-2 pr-3">Kaynak Adı & URL</th>
                 <th className="py-2 pr-3">Sürüm</th>
                 <th className="py-2 pr-3">Durum</th>
-                <th className="py-2 text-right">Arşivle</th>
+                <th className="py-2 text-right">İşlemler</th>
               </tr>
             </thead>
             <tbody>
@@ -207,22 +264,27 @@ export function RagKnowledgePage() {
                   <td className="py-2.5 pr-3">
                     <Badge variant={src.status === "ACTIVE" ? "success" : "outline"}>{src.status}</Badge>
                   </td>
-                  <td className="py-2.5 text-right">
+                  <td className="flex justify-end gap-1 py-2.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleOpenDetail(src.id)}
+                      title="İçeriği Gör"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> Detay
+                    </Button>
                     {src.status === "ACTIVE" && (
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={async () => {
-                          setErr(null);
-                          setMsg(null);
-                          try {
-                            await adminApi.archiveRagSource(src.id);
-                            setMsg(`${src.source_title} arşivlendi.`);
-                            await sourcesQuery.refetch();
-                          } catch (e) {
-                            setErr(formatApiError(e));
-                          }
-                        }}
+                        disabled={archiveSourceMutation.isPending}
+                        onClick={() =>
+                          setArchiveTarget({
+                            id: src.id,
+                            source_title: src.source_title,
+                          })
+                        }
+                        title="Kaynağı Arşivle"
                       >
                         <Archive className="h-4 w-4 text-red-600" />
                       </Button>
@@ -303,8 +365,8 @@ export function RagKnowledgePage() {
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Örn: Cumartesi günleri staj iş günü sayılır mı?"
             />
-            <Button onClick={handleAsk}>
-              <Send className="h-4 w-4" /> Test Et
+            <Button disabled={askMutation.isPending} onClick={handleAsk}>
+              <Send className="h-4 w-4" /> {askMutation.isPending ? "Sorgulanıyor..." : "Test Et"}
             </Button>
           </div>
           {askResult && (
@@ -342,6 +404,66 @@ export function RagKnowledgePage() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(detailSource)}
+        onClose={() => setDetailSource(null)}
+        title={detailSource?.source_title ?? "Kaynak Detayı"}
+      >
+        {detailSource && (
+          <div className="space-y-3 text-sm">
+            <div className="flex flex-wrap gap-2">
+              <Badge variant="info">{detailSource.source_type}</Badge>
+              <Badge variant="outline">Öncelik {detailSource.priority}</Badge>
+              <Badge variant="outline">Sürüm {detailSource.source_version}</Badge>
+              <Badge variant={detailSource.status === "ACTIVE" ? "success" : "outline"}>
+                {detailSource.status}
+              </Badge>
+            </div>
+            <div className="text-xs text-blue-600">{detailSource.source_url}</div>
+            <div className="font-mono text-[11px] text-slate-500">
+              SHA-256: {detailSource.content_hash}
+            </div>
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-md border bg-slate-50 p-3 text-xs text-slate-800">
+              {detailSource.raw_content || "İçerik özeti mevcut değil (mock modunda ham Markdown backend'den gelir)."}
+            </pre>
+            <div className="flex justify-end">
+              <Button variant="outline" onClick={() => setDetailSource(null)}>
+                Kapat
+              </Button>
+            </div>
+          </div>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={Boolean(archiveTarget)}
+        onClose={() => setArchiveTarget(null)}
+        title="RAG Kaynağını Arşivle"
+      >
+        <div className="space-y-4">
+          <Alert variant="warning">
+            <strong>{archiveTarget?.source_title}</strong> arşivlenecek ve ilişkili parçalar asistan aramasından çıkarılacaktır.
+          </Alert>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setArchiveTarget(null)}>
+              İptal
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={archiveSourceMutation.isPending}
+              onClick={() => {
+                if (!archiveTarget) return;
+                setErr(null);
+                setMsg(null);
+                archiveSourceMutation.mutate(archiveTarget);
+              }}
+            >
+              {archiveSourceMutation.isPending ? "Arşivleniyor..." : "Arşivlemeyi Onayla"}
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </div>
   );
 }

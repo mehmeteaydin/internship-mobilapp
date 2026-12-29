@@ -212,3 +212,104 @@ export function configToMermaid(config: RuleConfigV31): string {
     "    class Q_ISG2,Q_ISG1,Q_Cond,Q_Rev,Ov info",
   ].join("\n");
 }
+
+function escapeXml(raw: string): string {
+  return raw
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function wrapLabelLines(text: string, maxChars = 34): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (const word of words) {
+    if (!current) {
+      current = word;
+    } else if (current.length + 1 + word.length <= maxChars) {
+      current += ` ${word}`;
+    } else {
+      lines.push(current);
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [""];
+}
+
+export function graphToStandaloneSvg(
+  nodes: Node[],
+  edges: Edge[],
+  title = "Staj Kuralları Flowchart"
+): string {
+  const nodeBoxes = nodes.map((node) => {
+    const rawWidth = Number(node.style?.width ?? 250);
+    const width = Number.isFinite(rawWidth) && rawWidth > 0 ? rawWidth : 250;
+    const label = String(node.data?.label ?? node.id);
+    const lines = wrapLabelLines(label, Math.max(18, Math.floor((width - 24) / 7)));
+    const height = Math.max(46, lines.length * 16 + 22);
+    const borderRaw = String(node.style?.border ?? "2px solid #2563eb");
+    const strokeMatch = /#[0-9a-fA-F]{3,8}/.exec(borderRaw);
+    return {
+      id: node.id,
+      x: node.position.x,
+      y: node.position.y,
+      width,
+      height,
+      fill: String(node.style?.background ?? "#dbeafe"),
+      stroke: strokeMatch?.[0] ?? "#2563eb",
+      color: String(node.style?.color ?? "#1e3a8a"),
+      lines,
+    };
+  });
+
+  const byId = new Map(nodeBoxes.map((b) => [b.id, b]));
+  const maxX = Math.max(960, ...nodeBoxes.map((b) => b.x + b.width));
+  const maxY = Math.max(520, ...nodeBoxes.map((b) => b.y + b.height));
+  const pad = 36;
+  const viewWidth = maxX + pad * 2;
+  const viewHeight = maxY + pad * 2 + 28;
+
+  const edgeSvg = edges
+    .map((edge) => {
+      const src = byId.get(edge.source);
+      const tgt = byId.get(edge.target);
+      if (!src || !tgt) return "";
+      const x1 = src.x + src.width / 2;
+      const y1 = src.y + src.height;
+      const x2 = tgt.x + tgt.width / 2;
+      const y2 = tgt.y;
+      const midX = (x1 + x2) / 2;
+      const midY = (y1 + y2) / 2;
+      const labelEl = edge.label
+        ? `<text x="${midX}" y="${midY - 4}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" fill="#334155">${escapeXml(String(edge.label))}</text>`
+        : "";
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#64748b" stroke-width="1.6" marker-end="url(#arrow)" />${labelEl}`;
+    })
+    .join("");
+
+  const nodeSvg = nodeBoxes
+    .map((box) => {
+      const startY = box.y + 22;
+      const textEls = box.lines
+        .map(
+          (line, idx) =>
+            `<text x="${box.x + box.width / 2}" y="${startY + idx * 16}" text-anchor="middle" font-family="system-ui, sans-serif" font-size="12" font-weight="600" fill="${escapeXml(box.color)}">${escapeXml(line)}</text>`
+        )
+        .join("");
+      return `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="10" ry="10" fill="${escapeXml(box.fill)}" stroke="${escapeXml(box.stroke)}" stroke-width="2" />${textEls}`;
+    })
+    .join("");
+
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${viewWidth}" height="${viewHeight}" viewBox="0 0 ${viewWidth} ${viewHeight}">`,
+    `<rect width="100%" height="100%" fill="#f8fafc" />`,
+    `<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="#64748b" /></marker></defs>`,
+    `<text x="${pad}" y="26" font-family="system-ui, sans-serif" font-size="15" font-weight="700" fill="#0f172a">${escapeXml(title)}</text>`,
+    `<g transform="translate(${pad}, ${pad + 16})">${edgeSvg}${nodeSvg}</g>`,
+    `</svg>`,
+  ].join("");
+}

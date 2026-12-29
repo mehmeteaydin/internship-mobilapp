@@ -21,6 +21,7 @@ from app.modules.rag_assistant.embeddings import (
     EmbeddingProvider,
     build_default_embedder,
     cosine_similarity,
+    describe_embedder,
     expand_stems_with_synonyms,
     tokenize_turkish,
 )
@@ -425,9 +426,25 @@ class RagService:
                 pii_masked=pii_result.pii_masked,
             )
 
-        # 4) Retrieve active indexed chunks with Question-Title Weighted Hybrid Search
-        docs = await self.repo.list_active_documents()
-        if not docs:
+        # 4) Retrieve active indexed chunks with pgvector <=> (Postgres) / hybrid scoring
+        q_vec = await _embed_query_vector(self.embedder, safe_question)
+        latest_job = await self.repo.get_latest_succeeded_job()
+        if latest_job and isinstance(latest_job.result_summary, dict):
+            indexed_embedder = latest_job.result_summary.get("embedder")
+            current_embedder = describe_embedder(self.embedder)
+            if (
+                isinstance(indexed_embedder, dict)
+                and indexed_embedder.get("fingerprint")
+                and indexed_embedder.get("fingerprint") != current_embedder["fingerprint"]
+            ):
+                logger.warning(
+                    "RAG embedder drift detected (indexed=%s, active=%s); trigger reindex to refresh vectors.",
+                    indexed_embedder.get("fingerprint"),
+                    current_embedder["fingerprint"],
+                )
+
+        doc_candidates = await self.repo.search_active_documents_by_vector(q_vec, limit=32)
+        if not doc_candidates:
             return AssistantAskResponse(
                 status="OUT_OF_SCOPE",
                 answer=OUT_OF_SCOPE_MESSAGE,
@@ -436,13 +453,12 @@ class RagService:
                 pii_masked=pii_result.pii_masked,
             )
 
-        q_vec = await _embed_query_vector(self.embedder, safe_question)
         q_tokens = tokenize_turkish(safe_question)
         q_stems = expand_stems_with_synonyms(q_tokens)
 
         scored: list[dict[str, Any]] = []
-        for doc in docs:
-            sim = cosine_similarity(q_vec, doc.embedding or [])
+        for doc, db_sim in doc_candidates:
+            sim = db_sim if db_sim is not None else cosine_similarity(q_vec, doc.embedding or [])
             heading, body = _split_heading_and_body(doc.content)
             heading_stems = expand_stems_with_synonyms(tokenize_turkish(heading))
             full_stems = expand_stems_with_synonyms(tokenize_turkish(doc.content))

@@ -634,6 +634,9 @@ async def test_native_pdf_overlay_upload_activate_and_generate_control_form(doc_
             "output_format": "docx",
             "student_name": "Deniz Arslan",
             "student_no": "1030510999",
+            "checklist_docs_completed": True,
+            "checklist_company_agreement": True,
+            "checklist_engineer_present": True,
         },
     )
     assert docx_err.status_code == 422
@@ -684,3 +687,314 @@ async def test_native_pdf_overlay_upload_activate_and_generate_control_form(doc_
     pub_keys = {item["template_key"] for item in pub_list.json()}
     assert pub_keys == {"erciyes_control_form"}
     assert all(item["is_active"] for item in pub_list.json())
+
+
+async def _upload_and_activate_default_docx(ac: AsyncClient, auth_headers: dict[str, str]) -> str:
+    tpl_bytes = (REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx").read_bytes() if (
+        REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx"
+    ).exists() else (REPO_ROOT / "assets" / "templates" / "erciyes_zorunlu_staj_formu_template.docx").read_bytes()
+    tpl_key = "internship_application_form"
+    if not (REPO_ROOT / "assets" / "templates" / "staj_basvuru_formu_v3_1.docx").exists():
+        # Create minimal valid docx with all default placeholders
+        doc = Document()
+        doc.add_paragraph(
+            "{{student_name}} {{student_no}} {{department}} {{class_year}} {{phone}} {{email}} "
+            "{{address}} {{period_id}} {{period_name}} {{start_date}} {{end_date}} {{work_days}} {{workday_mode}} "
+            "{{company_name}} {{company_tax_no}} {{company_phone}} {{company_address}} "
+            "{{supervisor_name}} {{application_date}} {{rule_version}}"
+        )
+        buf = io.BytesIO()
+        doc.save(buf)
+        tpl_bytes = buf.getvalue()
+
+    up = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"template_key": tpl_key, "name": "Test App Form", "version": "1.0.t03"},
+        files={
+            "file": (
+                "app.docx",
+                tpl_bytes,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert up.status_code == 201, up.text
+    tid = up.json()["id"]
+    act = await ac.patch(f"/api/v1/admin/templates/{tid}/activate", headers=auth_headers)
+    assert act.status_code == 200
+    return tid
+
+
+async def _seed_2027_summer_and_july15(ac: AsyncClient, auth_headers: dict[str, str]) -> None:
+    p_sum = await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": "Y3_SUM",
+            "academic_year": "2026-2027",
+            "academic_year_index": 3,
+            "period_type": "SUM",
+            "start_date": "2027-06-14",
+            "end_date": "2027-09-10",
+            "internship_start_date": "2027-06-21",
+            "internship_end_date": "2027-09-03",
+        },
+    )
+    assert p_sum.status_code == 201
+    p_sem = await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": "Y3_SEM",
+            "academic_year": "2026-2027",
+            "academic_year_index": 3,
+            "period_type": "SEM",
+            "start_date": "2027-01-18",
+            "end_date": "2027-02-19",
+            "internship_start_date": "2027-01-18",
+            "internship_end_date": "2027-02-19",
+        },
+    )
+    assert p_sem.status_code == 201
+    h = await ac.post(
+        "/api/v1/admin/calendar-days",
+        headers=auth_headers,
+        json={
+            "date": "2027-07-15",
+            "name": "Demokrasi ve Millî Birlik Günü",
+            "day_type": "PUBLIC_HOLIDAY",
+            "is_half_day": False,
+            "is_workday_override": False,
+            "source": "Resmî Gazete",
+        },
+    )
+    assert h.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_t03_work_days_mismatch_returns_422_with_expected_end_date(doc_api_env) -> None:
+    ac, auth_headers, _, _, _ = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    await _upload_and_activate_default_docx(ac, auth_headers)
+    await _seed_2027_summer_and_july15(ac, auth_headers)
+
+    token = issue_document_authorization_token(
+        analysis_hash="t03a",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y3_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+    payload = _base_generate_payload(token, period_id="Y3_SUM")
+    payload["start_date"] = "2027-06-28"
+    payload["end_date"] = "2027-07-23"  # Missing 15 Temmuz -> actually 19 workdays!
+    payload["work_days"] = 20
+    payload["application_date"] = "2027-06-01"
+
+    resp = await ac.post("/api/v1/documents/generate", json=payload)
+    assert resp.status_code == 422
+    body = resp.json()
+    assert body["code"] == "WORK_DAYS_MISMATCH"
+    assert body["details"]["expected_end_date"] == "2027-07-26"
+    assert body["details"]["expected_end_date_tr"] == "26.07.2027"
+
+
+@pytest.mark.asyncio
+async def test_t03_valid_dates_return_200_and_render_tr_date_format(doc_api_env) -> None:
+    ac, auth_headers, _, _, _ = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    await _upload_and_activate_default_docx(ac, auth_headers)
+    await _seed_2027_summer_and_july15(ac, auth_headers)
+
+    token = issue_document_authorization_token(
+        analysis_hash="t03b",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y3_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+    payload = _base_generate_payload(token, period_id="Y3_SUM")
+    payload["start_date"] = "2027-06-28"
+    payload["end_date"] = "2027-07-26"
+    payload["work_days"] = 20
+    payload["application_date"] = "2027-06-01"
+
+    resp = await ac.post("/api/v1/documents/generate", json=payload)
+    assert resp.status_code == 200
+    text = "\n".join(p.text for p in Document(io.BytesIO(resp.content)).paragraphs)
+    assert "28.06.2027" in text
+    assert "26.07.2027" in text
+    assert "01.06.2027" in text
+    assert "2027-06-28" not in text
+
+
+@pytest.mark.asyncio
+async def test_t03_finding_5_six_date_scenarios(doc_api_env) -> None:
+    ac, auth_headers, _, _, _ = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    await _upload_and_activate_default_docx(ac, auth_headers)
+    await _seed_2027_summer_and_july15(ac, auth_headers)
+
+    token = issue_document_authorization_token(
+        analysis_hash="t03c",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y3_SUM", "Y3_SEM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+
+    # (a) Window outside Y3_SUM (starts 2027-06-07 < 2027-06-21)
+    p_out = _base_generate_payload(token, period_id="Y3_SUM")
+    p_out["start_date"] = "2027-06-07"
+    p_out["end_date"] = "2027-07-02"
+    p_out["work_days"] = 20
+    p_out["application_date"] = "2027-05-01"
+    r_out = await ac.post("/api/v1/documents/generate", json=p_out)
+    assert r_out.status_code == 422
+    assert r_out.json()["code"] == "DATE_OUTSIDE_PERIOD"
+
+    # (b) Summer dates sent under Y3_SEM
+    p_sem = _base_generate_payload(token, period_id="Y3_SEM")
+    p_sem["start_date"] = "2027-06-28"
+    p_sem["end_date"] = "2027-07-26"
+    p_sem["work_days"] = 20
+    p_sem["application_date"] = "2027-06-01"
+    r_sem = await ac.post("/api/v1/documents/generate", json=p_sem)
+    assert r_sem.status_code == 422
+    assert r_sem.json()["code"] == "DATE_OUTSIDE_PERIOD"
+
+    # (c) 120 workdays in 1 day
+    p_120 = _base_generate_payload(token, period_id="Y3_SUM")
+    p_120["start_date"] = "2027-06-28"
+    p_120["end_date"] = "2027-06-28"
+    p_120["work_days"] = 120
+    p_120["application_date"] = "2027-06-01"
+    r_120 = await ac.post("/api/v1/documents/generate", json=p_120)
+    assert r_120.status_code == 422
+    assert r_120.json()["code"] == "WORK_DAYS_MISMATCH"
+
+    # (d) Weekend start (Saturday 2027-06-26)
+    p_wknd = _base_generate_payload(token, period_id="Y3_SUM")
+    p_wknd["start_date"] = "2027-06-26"
+    p_wknd["end_date"] = "2027-07-26"
+    p_wknd["work_days"] = 20
+    p_wknd["application_date"] = "2027-06-01"
+    r_wknd = await ac.post("/api/v1/documents/generate", json=p_wknd)
+    assert r_wknd.status_code == 422
+    assert r_wknd.json()["code"] == "START_DATE_NOT_WORKDAY"
+
+    # (e) Application 1 day before start (D-1 temporary decision: warn, do NOT block)
+    p_soon = _base_generate_payload(token, period_id="Y3_SUM")
+    p_soon["start_date"] = "2027-06-28"
+    p_soon["end_date"] = "2027-07-26"
+    p_soon["work_days"] = 20
+    p_soon["application_date"] = "2027-06-27"
+    r_soon = await ac.post("/api/v1/documents/generate", json=p_soon)
+    assert r_soon.status_code == 200
+
+    # (f) Saturday disabled in rules, 6-day mode requested
+    p_sat = _base_generate_payload(token, period_id="Y3_SUM")
+    p_sat["start_date"] = "2027-06-28"
+    p_sat["end_date"] = "2027-07-26"
+    p_sat["work_days"] = 20
+    p_sat["workday_mode"] = "6_DAYS"
+    p_sat["weekly_work_days"] = 6
+    p_sat["application_date"] = "2027-06-01"
+    r_sat = await ac.post("/api/v1/documents/generate", json=p_sat)
+    assert r_sat.status_code == 422
+    assert r_sat.json()["code"] == "SATURDAY_NOT_ALLOWED"
+
+
+@pytest.mark.asyncio
+async def test_t03_dates_required_returns_422_code(doc_api_env) -> None:
+    ac, auth_headers, _, _, _ = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    await _upload_and_activate_default_docx(ac, auth_headers)
+
+    token = issue_document_authorization_token(
+        analysis_hash="t03d",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y2_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+    payload = _base_generate_payload(token, period_id="Y2_SUM")
+    payload.pop("start_date")
+    payload.pop("end_date")
+    payload.pop("work_days")
+
+    resp = await ac.post("/api/v1/documents/generate", json=payload)
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "DATES_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_t03_control_form_requires_checklist_fields_and_respects_false(doc_api_env) -> None:
+    ac, auth_headers, _, _, _ = doc_api_env
+    rule_id = await _publish_rule_set(ac, auth_headers, "v3.1.0")
+    pdf_tpl = _make_synthetic_erciyes_control_pdf()
+    up = await ac.post(
+        "/api/v1/admin/templates",
+        headers=auth_headers,
+        data={"template_key": "erciyes_control_form", "name": "Kontrol PDF", "version": "1.0.t03"},
+        files={"file": ("ctrl.pdf", pdf_tpl, "application/pdf")},
+    )
+    assert up.status_code == 201
+    act = await ac.patch(f"/api/v1/admin/templates/{up.json()['id']}/activate", headers=auth_headers)
+    assert act.status_code == 200
+
+    token = issue_document_authorization_token(
+        analysis_hash="t03e",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y2_SUM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+
+    # Omitting the 3 checklist fields must fail with 422
+    r_missing = await ac.post(
+        "/api/v1/documents/generate",
+        json={
+            "document_authorization_token": token,
+            "period_id": "Y2_SUM",
+            "template_key": "erciyes_control_form",
+            "output_format": "pdf",
+            "student_name": "Deniz Arslan",
+            "student_no": "1030510999",
+        },
+    )
+    assert r_missing.status_code == 422
+
+    # Explicitly sending False must leave those checkboxes unfilled in rendered PDF
+    r_false = await ac.post(
+        "/api/v1/documents/generate",
+        json={
+            "document_authorization_token": token,
+            "period_id": "Y2_SUM",
+            "template_key": "erciyes_control_form",
+            "output_format": "pdf",
+            "student_name": "Deniz Arslan",
+            "student_no": "1030510999",
+            "has_previous_internship": False,
+            "checklist_docs_completed": False,
+            "checklist_company_agreement": False,
+            "checklist_engineer_present": False,
+        },
+    )
+    assert r_false.status_code == 200
+    pdoc = pymupdf.open(stream=r_false.content, filetype="pdf")
+    try:
+        dark_boxes = [
+            d
+            for d in pdoc[0].get_drawings()
+            if d.get("fill") is not None and all(abs(c - 0.12) < 0.02 for c in d["fill"])
+        ]
+    finally:
+        pdoc.close()
+    assert len(dark_boxes) == 1  # ONLY no_prev=True box should be filled!

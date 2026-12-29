@@ -106,6 +106,73 @@ class DocumentFormSections extends StatelessWidget {
   bool get _isControlForm =>
       selectedTemplate.templateKey == 'erciyes_control_form';
 
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_isControlForm) ..._buildControlFormSections(context),
+        if (!_isControlForm) ..._buildMandatoryFormSections(context),
+        const SizedBox(height: 14),
+        SectionCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Çıktı Dosya Biçimi',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              if (selectedTemplate.supportsPdfOverlay)
+                Container(
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: ErciyesColors.infoBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(
+                        Icons.picture_as_pdf_rounded,
+                        size: 18,
+                        color: ErciyesColors.crestBlue,
+                      ),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Erciyes Kontrol Formu doğrudan orijinal PDF şablonu üzerine (PDF Overlay) üretilir.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: ErciyesColors.crestBlue,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                SmoothSegmentedControl(
+                  options: const ['PDF (tmpfs · Tavsiye)', 'DOCX (Düzenlenebilir)'],
+                  selectedIndex: outputFormatIndex,
+                  onChanged: onChangeOutputFormat,
+                ),
+              const SizedBox(height: 14),
+              ErciyesButton(
+                label: isAuthorized
+                    ? 'Resmî Belgeyi Hazırla'
+                    : 'Önce Transkript Onayı Gerekli',
+                icon: Icons.file_download_outlined,
+                isLoading: isGenerating,
+                onPressed: isAuthorized ? onGenerate : null,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   String? _validateMinLen(String? value, String label, int minLen) {
     final trimmed = (value ?? '').trim();
     if (trimmed.isEmpty) return '$label zorunludur.';

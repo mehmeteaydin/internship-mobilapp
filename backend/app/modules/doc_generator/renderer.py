@@ -551,7 +551,7 @@ def validate_erciyes_control_pdf_template(pdf_bytes: bytes) -> list[str]:
     return sorted(ERCIYES_CONTROL_REQUIRED_PLACEHOLDERS | ERCIYES_CONTROL_OPTIONAL_PLACEHOLDERS)
 
 
-def _format_tr_date(raw_date: str) -> str:
+def format_tr_date(raw_date: str) -> str:
     text = raw_date.strip()
     if not text:
         return ""
@@ -560,6 +560,9 @@ def _format_tr_date(raw_date: str) -> str:
         return parsed.strftime("%d.%m.%Y")
     except ValueError:
         return text
+
+
+_format_tr_date = format_tr_date
 
 
 def _draw_overlay_text(
@@ -626,9 +629,9 @@ def render_erciyes_control_pdf_bytes(
         ordered_flags = (
             not flags.get("has_previous_internship", False),
             bool(flags.get("has_previous_internship", False)),
-            bool(flags.get("checklist_docs_completed", True)),
-            bool(flags.get("checklist_company_agreement", True)),
-            bool(flags.get("checklist_engineer_present", True)),
+            bool(flags.get("checklist_docs_completed", False)),
+            bool(flags.get("checklist_company_agreement", False)),
+            bool(flags.get("checklist_engineer_present", False)),
             bool(flags.get("checklist_rejected_resubmission", False)),
             bool(flags.get("checklist_same_company_approval", False)),
         )
