@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import html as html_lib
+import ipaddress
 import re
+import socket
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import HTTPException, status
@@ -13,6 +16,8 @@ from app.core.errors import ApiError
 from app.modules.rag_assistant.chunking import compute_sha256
 
 ALLOWED_SYNC_HOSTS = frozenset({"ym.erciyes.edu.tr"})
+MAX_SYNC_REDIRECTS = 5
+_REDIRECT_STATUS_CODES = frozenset({301, 302, 303, 307, 308})
 
 ERCIYES_SSS_URL = "https://ym.erciyes.edu.tr/tr/staj-sss"
 ERCIYES_ILKELERI_URL = "https://ym.erciyes.edu.tr/tr/staj-ilkeleri"
@@ -66,21 +71,78 @@ _SSS_QUESTION_RE = re.compile(r"^(\d{1,3})\)\s*(.+)$")
 _ILKE_HEADING_RE = re.compile(r"^(\d{1,2})\.\s+([A-ZÇĞİÖŞÜ0-9\s,/\-’'()]{4,})$")
 
 
-def validate_allowed_sync_url(raw_url: str) -> str:
-    parsed = urlparse(raw_url.strip())
+def is_disallowed_ip(ip_str: str) -> bool:
+    addr = ipaddress.ip_address(ip_str)
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    return (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+        or not addr.is_global
+    )
+
+
+async def _resolve_host_ips(hostname: str, port: int) -> list[str]:
+    infos = await asyncio.to_thread(socket.getaddrinfo, hostname, port, 0, socket.SOCK_STREAM)
+    ips: list[str] = []
+    for info in infos:
+        ip_str = str(info[4][0])
+        if ip_str not in ips:
+            ips.append(ip_str)
+    return ips
+
+
+async def _validate_host_ips(hostname: str, port: int) -> None:
+    try:
+        ips = await _resolve_host_ips(hostname, port)
+    except OSError as exc:
+        raise ApiError(
+            status_code=502,
+            code="RAG_SYNC_UPSTREAM_UNAVAILABLE",
+            message="Resmî Erciyes sayfasının alan adı çözümlenemedi.",
+        ) from exc
+    if not ips:
+        raise ApiError(
+            status_code=502,
+            code="RAG_SYNC_UPSTREAM_UNAVAILABLE",
+            message="Resmî Erciyes sayfasının alan adı çözümlenemedi.",
+        )
+    for ip_str in ips:
+        if is_disallowed_ip(ip_str):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "code": "RAG_SYNC_PRIVATE_IP_NOT_ALLOWED",
+                    "message": "Özel veya yerel IP adreslerine erişim güvenlik politikası gereği reddedildi.",
+                },
+            )
+
+
+def validate_allowed_sync_url(raw_url: str, *, error_code: str = "RAG_SYNC_URL_NOT_ALLOWED") -> str:
+    cleaned = raw_url.strip()
+    parsed = urlparse(cleaned)
     host = (parsed.hostname or "").lower()
-    if parsed.scheme.lower() != "https" or host not in ALLOWED_SYNC_HOSTS:
+    if (
+        parsed.scheme.lower() != "https"
+        or parsed.username
+        or parsed.password
+        or host not in ALLOWED_SYNC_HOSTS
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
-                "code": "RAG_SYNC_URL_NOT_ALLOWED",
+                "code": error_code,
                 "message": (
                     "Yalnızca izin verilen resmî Erciyes Yazılım Mühendisliği URL'lerinden "
                     "(https://ym.erciyes.edu.tr) senkronizasyon yapılabilir."
                 ),
             },
         )
-    return raw_url.strip()
+    return cleaned
 
 
 def _extract_content_lines(raw_html: str) -> list[str]:
@@ -258,14 +320,41 @@ def parse_erciyes_staj_ilkeleri_html(
 
 
 async def fetch_official_html(url: str) -> str:
-    safe_url = validate_allowed_sync_url(url)
+    current_url = validate_allowed_sync_url(url)
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
-            resp = await client.get(
-                safe_url,
-                headers={"User-Agent": "StajYardimcisi-OfficialSync/3.1"},
-            )
-            resp.raise_for_status()
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
+            for hop in range(MAX_SYNC_REDIRECTS + 1):
+                parsed = urlparse(current_url)
+                hostname = (parsed.hostname or "").lower()
+                await _validate_host_ips(hostname, parsed.port or 443)
+
+                resp = await client.get(
+                    current_url,
+                    headers={"User-Agent": "StajYardimcisi-OfficialSync/3.1"},
+                )
+                if resp.status_code in _REDIRECT_STATUS_CODES:
+                    if hop >= MAX_SYNC_REDIRECTS:
+                        raise ApiError(
+                            status_code=502,
+                            code="RAG_SYNC_TOO_MANY_REDIRECTS",
+                            message="Çok fazla yönlendirme nedeniyle kaynak alınamadı.",
+                        )
+                    location = (resp.headers.get("location") or "").strip()
+                    if not location:
+                        raise ApiError(
+                            status_code=502,
+                            code="RAG_SYNC_UPSTREAM_ERROR",
+                            message="Yönlendirme hedefi eksik.",
+                        )
+                    next_url = urljoin(current_url, location)
+                    current_url = validate_allowed_sync_url(
+                        next_url,
+                        error_code="RAG_SYNC_REDIRECT_NOT_ALLOWED",
+                    )
+                    continue
+
+                resp.raise_for_status()
+                return resp.text
     except httpx.TimeoutException as exc:
         raise ApiError(
             status_code=504,
@@ -286,13 +375,8 @@ async def fetch_official_html(url: str) -> str:
             message="Resmî Erciyes sayfasına şu anda ulaşılamıyor.",
         ) from exc
 
-    final_host = (urlparse(str(resp.url)).hostname or "").lower()
-    if final_host not in ALLOWED_SYNC_HOSTS:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "RAG_SYNC_REDIRECT_NOT_ALLOWED",
-                "message": "Yönlendirilen hedef alan adı izin listesinde değil.",
-            },
-        )
-    return resp.text
+    raise ApiError(
+        status_code=502,
+        code="RAG_SYNC_TOO_MANY_REDIRECTS",
+        message="Çok fazla yönlendirme nedeniyle kaynak alınamadı.",
+    )

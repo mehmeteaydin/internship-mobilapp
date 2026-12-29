@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import httpx
 import pytest
+from fastapi import HTTPException
 
+from app.core.errors import ApiError
 from app.modules.rag_assistant.chunking import chunk_source_markdown
 from app.modules.rag_assistant.reindex_worker import RagReindexWorker
 from app.modules.rag_assistant.schemas import RagUrlSyncRequest
@@ -9,6 +12,7 @@ from app.modules.rag_assistant.service import RagService
 from app.modules.rag_assistant.url_sync import (
     ERCIYES_ILKELERI_URL,
     ERCIYES_SSS_URL,
+    fetch_official_html,
     parse_erciyes_sss_html,
     parse_erciyes_staj_ilkeleri_html,
     validate_allowed_sync_url,
@@ -114,3 +118,163 @@ async def test_sync_url_end_to_end_idempotent_and_answers_verbatim_faq(rag_db_en
     assert "Evet, bölümümüzde uzaktan (remote) staj kabul edilmektedir." in body["answer"]
     assert body["citations"][0]["article_no"] == "SSS-43"
     assert body["citations"][0]["source_url"] == ERCIYES_SSS_URL
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "redirect_target",
+    [
+        "http://127.0.0.1:8000/internal",
+        "https://127.0.0.1/secret",
+        "https://evil.example.com/phish",
+    ],
+)
+async def test_fetch_official_html_rejects_redirect_to_loopback_and_foreign_host(
+    monkeypatch, redirect_target: str
+) -> None:
+    requested_urls: list[str] = []
+    follow_flags: list[bool] = []
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            follow_flags.append(bool(kwargs.get("follow_redirects")))
+
+        async def __aenter__(self) -> _FakeClient:
+            return self
+
+        async def __aexit__(self, *args) -> None:
+            return None
+
+        async def get(self, url: str, headers: dict | None = None) -> httpx.Response:
+            requested_urls.append(url)
+            return httpx.Response(
+                302,
+                headers={"Location": redirect_target},
+                request=httpx.Request("GET", url),
+            )
+
+    async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        return ["193.140.250.10"]
+
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync._resolve_host_ips", _fake_resolve, raising=False)
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync.httpx.AsyncClient", _FakeClient)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await fetch_official_html(ERCIYES_SSS_URL)
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail["code"] == "RAG_SYNC_REDIRECT_NOT_ALLOWED"
+    assert requested_urls == [ERCIYES_SSS_URL]
+    assert follow_flags == [False]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "resolved_ip",
+    [
+        "127.0.0.1",
+        "10.0.0.5",
+        "172.16.0.1",
+        "192.168.1.10",
+        "169.254.169.254",
+        "::1",
+        "::ffff:127.0.0.1",
+    ],
+)
+async def test_fetch_official_html_rejects_private_and_local_resolved_ips(
+    monkeypatch, resolved_ip: str
+) -> None:
+    requested_urls: list[str] = []
+
+    class _TrackingClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self) -> _TrackingClient:
+            return self
+
+        async def __aexit__(self, *args) -> None:
+            return None
+
+        async def get(self, url: str, headers: dict | None = None) -> httpx.Response:
+            requested_urls.append(url)
+            return httpx.Response(200, text=SAMPLE_SSS_HTML, request=httpx.Request("GET", url))
+
+    async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        return [resolved_ip]
+
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync._resolve_host_ips", _fake_resolve, raising=False)
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync.httpx.AsyncClient", _TrackingClient)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await fetch_official_html(ERCIYES_SSS_URL)
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail["code"] == "RAG_SYNC_PRIVATE_IP_NOT_ALLOWED"
+    assert requested_urls == []
+
+
+@pytest.mark.asyncio
+async def test_fetch_official_html_follows_allowed_same_host_redirect(monkeypatch) -> None:
+    requested_urls: list[str] = []
+    follow_flags: list[bool] = []
+
+    class _RedirectClient:
+        def __init__(self, *args, **kwargs) -> None:
+            follow_flags.append(bool(kwargs.get("follow_redirects")))
+
+        async def __aenter__(self) -> _RedirectClient:
+            return self
+
+        async def __aexit__(self, *args) -> None:
+            return None
+
+        async def get(self, url: str, headers: dict | None = None) -> httpx.Response:
+            requested_urls.append(url)
+            if url == ERCIYES_SSS_URL:
+                return httpx.Response(
+                    302,
+                    headers={"Location": "/tr/staj-sss-guncel"},
+                    request=httpx.Request("GET", url),
+                )
+            return httpx.Response(200, text=SAMPLE_SSS_HTML, request=httpx.Request("GET", url))
+
+    async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        return ["193.140.250.10"]
+
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync._resolve_host_ips", _fake_resolve, raising=False)
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync.httpx.AsyncClient", _RedirectClient)
+
+    html = await fetch_official_html(ERCIYES_SSS_URL)
+    assert html == SAMPLE_SSS_HTML
+    assert follow_flags == [False]
+    assert requested_urls == [ERCIYES_SSS_URL, "https://ym.erciyes.edu.tr/tr/staj-sss-guncel"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_official_html_rejects_excessive_redirects(monkeypatch) -> None:
+    class _LoopClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self) -> _LoopClient:
+            return self
+
+        async def __aexit__(self, *args) -> None:
+            return None
+
+        async def get(self, url: str, headers: dict | None = None) -> httpx.Response:
+            return httpx.Response(
+                302,
+                headers={"Location": "/tr/staj-sss"},
+                request=httpx.Request("GET", url),
+            )
+
+    async def _fake_resolve(hostname: str, port: int) -> list[str]:
+        return ["193.140.250.10"]
+
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync._resolve_host_ips", _fake_resolve, raising=False)
+    monkeypatch.setattr("app.modules.rag_assistant.url_sync.httpx.AsyncClient", _LoopClient)
+
+    with pytest.raises(ApiError) as err_info:
+        await fetch_official_html(ERCIYES_SSS_URL)
+    assert err_info.value.status_code == 502
+    assert err_info.value.code == "RAG_SYNC_TOO_MANY_REDIRECTS"
