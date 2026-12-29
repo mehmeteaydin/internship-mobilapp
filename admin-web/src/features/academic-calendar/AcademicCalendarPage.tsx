@@ -32,7 +32,7 @@ const EMPTY_HOLIDAY: Omit<CalendarDayRecord, "id"> = {
 
 function renderDayStatusBadge(d: CalendarDayRecord) {
   if (d.is_workday_override) {
-    return <Badge variant="success">İş Günü (Override)</Badge>;
+    return <Badge variant="success">İş Günü (Özel)</Badge>;
   }
   if (d.is_half_day) {
     return <Badge variant="warning">Yarım Gün (1 İş Günü)</Badge>;
@@ -172,9 +172,9 @@ export function AcademicCalendarPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Akademik Staj Dönem Pencereleri (`academic_periods`)</CardTitle>
+          <CardTitle>Akademik Staj Dönem Pencereleri</CardTitle>
           <CardDescription>
-            Öğrenci tarih doğrulama ve `eligible_period_ids` eşleşmeleri bu dönem kayıtlarını kullanır.
+            Öğrenci tarih doğrulama ve uygun dönem eşleşmeleri bu dönem kayıtlarını kullanır.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -291,12 +291,20 @@ export function AcademicCalendarPage() {
                     {p.internship_start_date} → {p.internship_end_date}
                   </td>
                   <td className="flex justify-end gap-1 py-2">
-                    <Button variant="ghost" size="sm" onClick={() => setEditingPeriod({ ...p })}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`${p.id} dönemini düzenle`}
+                      title="Dönemi düzenle"
+                      onClick={() => setEditingPeriod({ ...p })}
+                    >
                       <Pencil className="h-3.5 w-3.5 text-slate-600" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label={`${p.id} dönemini sil`}
+                      title="Dönemi sil"
                       disabled={deletePeriodMutation.isPending}
                       onClick={() => setDeletePeriodTarget(p)}
                     >
@@ -312,9 +320,9 @@ export function AcademicCalendarPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Resmî / Dinî / İdari Tatil Takvimi (`calendar_days`)</CardTitle>
+          <CardTitle>Resmî / Dinî / İdari Tatil Takvimi</CardTitle>
           <CardDescription>
-            Arefe ve 28 Ekim gibi yarım gün tatillerin veya override edilen günlerin iş günü sayılıp sayılmayacağı buradan yönetilir.
+            Arefe ve 28 Ekim gibi yarım gün tatillerin veya özel olarak işaretlenen günlerin iş günü sayılıp sayılmayacağı buradan yönetilir.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -370,7 +378,7 @@ export function AcademicCalendarPage() {
                   checked={newHoliday.is_workday_override}
                   onCheckedChange={(v) => setNewHoliday({ ...newHoliday, is_workday_override: v })}
                 />
-                <Label>İş Günü Override</Label>
+                <Label>İş Günü Olarak Say</Label>
               </div>
             </div>
             <div className="flex items-end">
@@ -405,12 +413,20 @@ export function AcademicCalendarPage() {
                   <td className="py-2 pr-3">{renderDayStatusBadge(d)}</td>
                   <td className="py-2 pr-3 text-xs text-slate-600">{d.source}</td>
                   <td className="flex justify-end gap-1 py-2">
-                    <Button variant="ghost" size="sm" onClick={() => setEditingDay({ ...d })}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`${d.date} tatil kaydını düzenle`}
+                      title="Tatil kaydını düzenle"
+                      onClick={() => setEditingDay({ ...d })}
+                    >
                       <Pencil className="h-3.5 w-3.5 text-slate-600" />
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-label={`${d.date} tatil kaydını sil`}
+                      title="Tatil kaydını sil"
                       disabled={deleteDayMutation.isPending}
                       onClick={() => setDeleteDayTarget(d)}
                     >
@@ -583,7 +599,7 @@ export function AcademicCalendarPage() {
                   checked={editingDay.is_workday_override}
                   onCheckedChange={(v) => setEditingDay({ ...editingDay, is_workday_override: v })}
                 />
-                <Label>İş Günü Override</Label>
+                <Label>İş Günü Olarak Say</Label>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">

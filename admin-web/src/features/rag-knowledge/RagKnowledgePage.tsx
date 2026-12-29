@@ -85,7 +85,7 @@ export function RagKnowledgePage() {
   const reindexMutation = useMutation({
     mutationFn: () => adminApi.enqueueRagReindex(),
     onSuccess: async (job) => {
-      setMsg(`Reindex işi kuyruğa alındı (202 Accepted): ${job.id}`);
+      setMsg(`Yeniden indeksleme işi kuyruğa alındı: ${job.id}`);
       await qc.invalidateQueries({ queryKey: ["rag-jobs"] });
     },
     onError: (e) => setErr(formatApiError(e)),
@@ -149,7 +149,7 @@ export function RagKnowledgePage() {
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
           <div>
-            <CardTitle>Resmî RAG Bilgi Tabanı (`rag_sources`)</CardTitle>
+            <CardTitle>Resmî Bilgi Tabanı Kaynakları</CardTitle>
             <CardDescription>
               Öncelik sırası: 1 = Yönerge, 2 = Komisyon Esasları / Erciyes İlkeleri, 3 = Erciyes Staj SSS.
             </CardDescription>
@@ -171,7 +171,7 @@ export function RagKnowledgePage() {
             </Button>
             <Button disabled={reindexMutation.isPending} onClick={handleTriggerReindex}>
               <RefreshCw className="h-4 w-4" />
-              {reindexMutation.isPending ? "Başlatılıyor..." : "Manuel Reindex Başlat (`202`)"}
+              {reindexMutation.isPending ? "Başlatılıyor..." : "Yeniden İndekslemeyi Başlat"}
             </Button>
           </div>
         </CardHeader>
@@ -220,7 +220,7 @@ export function RagKnowledgePage() {
             <div className="md:col-span-3">
               <Label>Madde / Karar Metni (Markdown)</Label>
               <Textarea
-                placeholder="## Karar 2026/09 — ..."
+                placeholder="## Madde 1 — Başlık&#10;İçerik metni..."
                 value={rawContent}
                 onChange={(e) => setRawContent(e.target.value)}
               />
@@ -277,6 +277,7 @@ export function RagKnowledgePage() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        aria-label={`${src.source_title} kaynağını arşivle`}
                         disabled={archiveSourceMutation.isPending}
                         onClick={() =>
                           setArchiveTarget({
@@ -299,9 +300,9 @@ export function RagKnowledgePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Kalıcı Reindex İş Kuyruğu (`rag_reindex_jobs` — SKIP LOCKED)</CardTitle>
+          <CardTitle>Yeniden İndeksleme İş Geçmişi</CardTitle>
           <CardDescription>
-            Worker lease, heartbeat ve yeniden deneme durumlarını canlı izleyin.
+            Arka plan indeksleme işlemlerinin durumunu ve ilerlemesini canlı izleyin.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -355,7 +356,7 @@ export function RagKnowledgePage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4" /> RAG Guardrail Test Konsolu (`POST /api/v1/assistant/ask`)
+            <MessageSquare className="h-4 w-4" /> Asistan Test Konsolu
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">

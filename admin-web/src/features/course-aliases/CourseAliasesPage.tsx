@@ -106,7 +106,7 @@ export function CourseAliasesPage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>İSG Ders Kodu Takma Adları (`course_aliases`)</CardTitle>
+        <CardTitle>İSG Ders Kodu Takma Adları</CardTitle>
         <CardDescription>
           Transkript parser’ın eşleştireceği alternatif İSG 1 ve İSG 2 ders kodlarını yönetin.
         </CardDescription>
@@ -193,12 +193,20 @@ export function CourseAliasesPage() {
                 </td>
                 <td className="py-2 pr-3 text-xs text-slate-500">{item.updated_by}</td>
                 <td className="flex justify-end gap-1 py-2">
-                  <Button variant="ghost" size="sm" onClick={() => setEditing({ ...item })}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`${item.course_code} takma adını düzenle`}
+                    title="Takma adı düzenle"
+                    onClick={() => setEditing({ ...item })}
+                  >
                     <Pencil className="h-3.5 w-3.5 text-slate-600" />
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
+                    aria-label={`${item.course_code} takma adını sil`}
+                    title="Takma adı sil"
                     disabled={deleteMutation.isPending}
                     onClick={() => setDeleteTarget(item)}
                   >
