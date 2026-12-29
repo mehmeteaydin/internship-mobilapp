@@ -134,25 +134,33 @@ def detect_source_conflicts(question: str, chunks: list[dict]) -> ConflictResult
     if len(distinct_sources) < 2:
         return ConflictResult(conflict_detected=False)
 
-    # 1) Saturday / 6-day workday conflict (Faculty Directive Madde 7 vs Department Karar 2026/04)
+    # 1) Saturday / 6-day workday conflict across distinct active sources
     if any(k in q_norm for k in ("cumartesi", "6 gun", "alti gun", "haftada 6")):
         sat_chunks = [c for c in chunks if "cumartesi" in normalize_turkish(c["content"])]
         by_source: dict[str, dict] = {}
         for c in sat_chunks:
             by_source.setdefault(c["source_id"], c)
         if len(by_source) >= 2:
-            return ConflictResult(
-                conflict_detected=True,
-                conflict_summary=(
-                    "Fakülte Staj Yönergesi (Madde 7) işletmenin çalışması hâlinde Cumartesi günlerinin "
-                    "iş günü sayılabileceğini belirtirken, Yazılım Mühendisliği Bölümü Staj Komisyonu "
-                    "Esasları (Karar 2026/04) varsayılan düzeni haftada 5 iş günü olarak sınırlandırır ve "
-                    "Cumartesi için imzalı çalışma yazısı ile komisyon ön onayı şartı arar."
-                ),
-                conflicting_chunk_ids=tuple(c["chunk_id"] for c in by_source.values()),
-            )
+            restrictive = False
+            permissive = False
+            for c in by_source.values():
+                text_norm = normalize_turkish(c["content"])
+                if any(tok in text_norm for tok in ("on onay", "5 is gunu", "kabul edilmez", "sayilmaz")):
+                    restrictive = True
+                if any(tok in text_norm for tok in ("6", "sayilabilir", "yapabilirsiniz")):
+                    permissive = True
+            if restrictive and permissive:
+                return ConflictResult(
+                    conflict_detected=True,
+                    conflict_summary=(
+                        "Cumartesi günlerinin iş günü sayılıp sayılmadığı konusunda aktif kaynaklar "
+                        "arasında farklı ifadeler yer almaktadır. Kesin uygulama için Yazılım Mühendisliği "
+                        "Bölümü Staj Komisyonu ile teyit edilmelidir."
+                    ),
+                    conflicting_chunk_ids=tuple(c["chunk_id"] for c in by_source.values()),
+                )
 
-    # 2) Internship book / report submission deadline conflict (Madde 10: 15 workdays vs Karar 2026/06: 10 workdays)
+    # 2) Internship book / report submission deadline conflict across distinct active sources
     if any(k in q_norm for k in ("defter", "rapor")):
         sub_chunks = [
             c
@@ -170,9 +178,9 @@ def detect_source_conflicts(question: str, chunks: list[dict]) -> ConflictResult
                 return ConflictResult(
                     conflict_detected=True,
                     conflict_summary=(
-                        "Fakülte Staj Yönergesi (Madde 10) staj defteri teslimi için dönemin ilk 15 iş gününü "
-                        "tanımlarken, Yazılım Mühendisliği Bölümü Staj Komisyonu Esasları (Karar 2026/06) "
-                        "ilk 10 iş günü içinde teslim şartı getirmiştir."
+                        "Staj defteri teslim süresi konusunda aktif kaynaklar arasında farklı gün "
+                        "ifadeleri yer almaktadır. Kesin uygulama için Yazılım Mühendisliği Bölümü "
+                        "Staj Komisyonu ile teyit edilmelidir."
                     ),
                     conflicting_chunk_ids=tuple(c["chunk_id"] for c, _ in by_source_sub.values()),
                 )
