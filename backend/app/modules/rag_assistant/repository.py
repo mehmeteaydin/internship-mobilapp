@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import bindparam, cast, select, update
+from sqlalchemy import Float, bindparam, cast, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.rag_assistant.models import RagDocument, RagReindexJob, RagSource, _PgVectorType
@@ -20,7 +20,7 @@ def build_pgvector_search_stmt(query_embedding: list[float], *, limit: int = 32)
         bindparam("query_vec", value=vec_literal),
         _PgVectorType(len(query_embedding)),
     )
-    distance = RagDocument.embedding.op("<=>")(query_vec_param).label("cosine_distance")
+    distance = RagDocument.embedding.op("<=>", return_type=Float())(query_vec_param).label("cosine_distance")
     return (
         select(RagDocument, distance)
         .join(RagSource, RagDocument.source_id == RagSource.id)
