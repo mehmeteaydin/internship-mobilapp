@@ -563,3 +563,90 @@ async def test_course_aliases_crud_uniqueness_and_audit_logs(rules_api_env) -> N
         assert "course_alias.created" in actions
         assert "course_alias.updated" in actions
         assert "course_alias.deleted" in actions
+
+
+@pytest.mark.asyncio
+async def test_t09_publish_strips_draft_suffix_and_rejects_duplicate_version_tag(
+    rules_api_env,
+) -> None:
+    ac, _, _, auth_headers = rules_api_env
+
+    # First draft: v3.2.0-draft -> published becomes v3.2.0
+    d1 = await ac.post(
+        "/api/v1/admin/rules",
+        headers=auth_headers,
+        json={"version_tag": "v3.2.0-draft", "config_json": _load_fixture_config()},
+    )
+    assert d1.status_code == 201
+    d1_id = d1.json()["id"]
+
+    pub1 = await ac.post(
+        f"/api/v1/admin/rules/{d1_id}/publish",
+        headers=auth_headers,
+        json={"approved_by": "Staj Komisyonu"},
+    )
+    assert pub1.status_code == 200
+    assert pub1.json()["version_tag"] == "v3.2.0"
+
+    active = await ac.get("/api/v1/rules/active")
+    assert active.status_code == 200
+    assert active.json()["version_tag"] == "v3.2.0"
+
+    # Second draft trying to strip to existing v3.2.0 -> 409 RULE_VERSION_ALREADY_EXISTS
+    d2 = await ac.post(
+        "/api/v1/admin/rules",
+        headers=auth_headers,
+        json={"version_tag": "v3.2.0-DRAFT", "config_json": _load_fixture_config()},
+    )
+    assert d2.status_code == 201
+    d2_id = d2.json()["id"]
+
+    pub2 = await ac.post(
+        f"/api/v1/admin/rules/{d2_id}/publish",
+        headers=auth_headers,
+        json={"approved_by": "Staj Komisyonu"},
+    )
+    assert pub2.status_code == 409
+    assert pub2.json()["code"] == "RULE_VERSION_ALREADY_EXISTS"
+
+
+@pytest.mark.asyncio
+async def test_t09_publish_enforces_lock_version_conflict(rules_api_env) -> None:
+    ac, _, _, auth_headers = rules_api_env
+    cfg = _load_fixture_config()
+
+    d = await ac.post(
+        "/api/v1/admin/rules",
+        headers=auth_headers,
+        json={"version_tag": "v3.3.0-draft", "config_json": cfg},
+    )
+    assert d.status_code == 201
+    rule_id = d.json()["id"]
+    assert d.json()["lock_version"] == 1
+
+    # Bump lock_version to 2 via PATCH
+    patched = await ac.patch(
+        f"/api/v1/admin/rules/{rule_id}",
+        headers=auth_headers,
+        json={"config_json": cfg, "lock_version": 1},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["lock_version"] == 2
+
+    # Stale lock_version=1 publish -> 409 RULE_LOCK_CONFLICT
+    stale_pub = await ac.post(
+        f"/api/v1/admin/rules/{rule_id}/publish",
+        headers=auth_headers,
+        json={"approved_by": "Staj Komisyonu", "lock_version": 1},
+    )
+    assert stale_pub.status_code == 409
+    assert stale_pub.json()["code"] == "RULE_LOCK_CONFLICT"
+
+    # Fresh lock_version=2 publish -> 200 and clean version_tag
+    ok_pub = await ac.post(
+        f"/api/v1/admin/rules/{rule_id}/publish",
+        headers=auth_headers,
+        json={"approved_by": "Staj Komisyonu", "lock_version": 2},
+    )
+    assert ok_pub.status_code == 200
+    assert ok_pub.json()["version_tag"] == "v3.3.0"

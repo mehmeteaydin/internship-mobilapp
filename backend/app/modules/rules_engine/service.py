@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import re
 import uuid
 from datetime import date
 
@@ -308,8 +309,34 @@ class RulesEngineService:
                 message="Yalnızca taslak (DRAFT) durumundaki sürümler yayınlanabilir.",
             )
 
+        if payload.lock_version is not None and rs.lock_version != payload.lock_version:
+            raise ApiError(
+                status_code=409,
+                code="RULE_LOCK_CONFLICT",
+                message="Taslak başka bir yönetici tarafından güncellendi; lütfen sayfayı yenileyip tekrar deneyin.",
+                details={
+                    "expected_lock_version": rs.lock_version,
+                    "provided_lock_version": payload.lock_version,
+                },
+            )
+
         # Re-validate config invariants prior to publishing.
         RuleConfigV31.model_validate(rs.config_json)
+
+        original_tag = rs.version_tag
+        clean_tag = re.sub(r"-draft$", "", original_tag.strip(), flags=re.IGNORECASE).strip() or original_tag
+        if clean_tag != original_tag:
+            dup_stmt = select(RuleSet.id).where(
+                RuleSet.version_tag == clean_tag,
+                RuleSet.id != rs.id,
+            )
+            if (await self.db.execute(dup_stmt)).scalar_one_or_none() is not None:
+                raise ApiError(
+                    status_code=409,
+                    code="RULE_VERSION_ALREADY_EXISTS",
+                    message=f"'{clean_tag}' kural sürüm etiketi zaten mevcut.",
+                    details={"version_tag": clean_tag},
+                )
 
         prev = await self.get_published_rule_set()
         prev_id: str | None = None
@@ -320,6 +347,8 @@ class RulesEngineService:
             # Flush archive transition first so partial unique index on PUBLISHED stays valid.
             await self.db.flush()
 
+        rs.version_tag = clean_tag
+        rs.lock_version += 1
         rs.status = "PUBLISHED"
         rs.approved_by = payload.approved_by.strip()
         await self.db.flush()
@@ -332,6 +361,7 @@ class RulesEngineService:
             entity_id=rs.id,
             payload_summary={
                 "version_tag": rs.version_tag,
+                "original_version_tag": original_tag,
                 "approved_by": rs.approved_by,
                 "previous_published_id": prev_id,
             },

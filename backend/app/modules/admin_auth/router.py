@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from datetime import date, datetime, time, timezone
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -11,16 +14,19 @@ from app.modules.admin_auth.dependencies import (
     get_request_settings,
     verify_csrf_origin,
 )
-from app.modules.admin_auth.models import AdminUser
+from app.modules.admin_auth.models import AdminUser, AuditLog
 from app.modules.admin_auth.schemas import (
     AdminLoginRequest,
     AdminUserResponse,
+    AuditLogResponse,
     LoginResponse,
     RefreshResponse,
 )
 from app.modules.admin_auth.service import AdminAuthService
 
-router = APIRouter(prefix="/api/v1/admin/auth", tags=["admin-auth"])
+auth_router = APIRouter(prefix="/api/v1/admin/auth", tags=["admin-auth"])
+audit_router = APIRouter(prefix="/api/v1/admin/audit-logs", tags=["admin-audit"])
+router = APIRouter()
 
 
 def _set_refresh_cookie(response: Response, raw_token: str, settings: Settings) -> None:
@@ -45,7 +51,7 @@ def _clear_refresh_cookie(response: Response, settings: Settings) -> None:
     )
 
 
-@router.post("/login", response_model=LoginResponse)
+@auth_router.post("/login", response_model=LoginResponse)
 async def login_admin(
     payload: AdminLoginRequest,
     response: Response,
@@ -64,7 +70,7 @@ async def login_admin(
     )
 
 
-@router.post(
+@auth_router.post(
     "/refresh",
     response_model=RefreshResponse,
     dependencies=[Depends(verify_csrf_origin)],
@@ -98,7 +104,7 @@ async def refresh_admin_session(
     )
 
 
-@router.post(
+@auth_router.post(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     dependencies=[Depends(verify_csrf_origin)],
@@ -116,8 +122,54 @@ async def logout_admin(
     return resp
 
 
-@router.get("/me", response_model=AdminUserResponse)
+@auth_router.get("/me", response_model=AdminUserResponse)
 async def get_admin_profile(
     admin: AdminUser = Depends(get_current_admin),
 ) -> AdminUserResponse:
     return AdminUserResponse.model_validate(admin)
+
+
+@audit_router.get(
+    "",
+    response_model=list[AuditLogResponse],
+    dependencies=[Depends(get_current_admin)],
+)
+async def list_audit_logs(
+    response: Response,
+    action: str | None = Query(default=None, max_length=100),
+    entity_type: str | None = Query(default=None, max_length=64),
+    from_date: date | None = Query(default=None),
+    to_date: date | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> list[AuditLogResponse]:
+    filters = []
+    if action is not None and action.strip():
+        filters.append(AuditLog.action == action.strip())
+    if entity_type is not None and entity_type.strip():
+        filters.append(AuditLog.entity_type == entity_type.strip())
+    if from_date is not None:
+        start_dt = datetime.combine(from_date, time.min, tzinfo=timezone.utc)
+        filters.append(AuditLog.created_at >= start_dt)
+    if to_date is not None:
+        end_dt = datetime.combine(to_date, time.max, tzinfo=timezone.utc)
+        filters.append(AuditLog.created_at <= end_dt)
+
+    count_stmt = select(func.count(AuditLog.id)).where(*filters)
+    total = int((await db.execute(count_stmt)).scalar_one() or 0)
+
+    items_stmt = (
+        select(AuditLog)
+        .where(*filters)
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    rows = (await db.execute(items_stmt)).scalars().all()
+    response.headers["X-Total-Count"] = str(total)
+    return [AuditLogResponse.model_validate(row) for row in rows]
+
+
+router.include_router(auth_router)
+router.include_router(audit_router)
