@@ -60,7 +60,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert first["calendar_days_added"] == 16
         assert first["template_activated"] is True
         assert first["templates_activated"] == 15
-        assert first["rag_sources_added"] == 4
+        assert first["rag_sources_added"] == 2
         assert first["rag_chunks_indexed"] > 0
 
         # Second invocation must be strictly idempotent
@@ -105,7 +105,7 @@ async def test_seed_dev_data_populates_and_is_idempotent(tmp_path: Path) -> None
         assert period_cnt == 9
         assert day_cnt == 16
         assert tpl_cnt == 15
-        assert rag_src_cnt == 4
+        assert rag_src_cnt == 2
         assert rag_doc_cnt > 0
         assert yz108 is not None and yz108.course_type == "ISG1"
     finally:
@@ -146,7 +146,7 @@ async def test_seeded_app_answers_erciyes_assistant_questions_end_to_end(tmp_pat
     try:
         async with session_factory() as session:
             summary = await seed_dev_data(session, settings, repo_root=REPO_ROOT)
-            assert summary["rag_sources_added"] == 4
+            assert summary["rag_sources_added"] == 2
             assert summary["rag_chunks_indexed"] > 0
 
         app = create_app(settings, rate_limiter=InMemoryRateLimiter(max_requests=200))

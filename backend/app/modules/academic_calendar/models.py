@@ -32,6 +32,7 @@ class AcademicPeriod(Base):
 
 class CalendarDay(Base):
     __tablename__ = "calendar_days"
+    __table_args__ = (UniqueConstraint("date", name="uq_calendar_days_date"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     date: Mapped[date] = mapped_column(Date, unique=True, index=True, nullable=False)

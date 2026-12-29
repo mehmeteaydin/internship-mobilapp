@@ -237,3 +237,11 @@ async def test_sqlite_engine_enables_foreign_keys_pragma() -> None:
             assert result.scalar_one() == 1
     finally:
         await engine.dispose()
+
+
+def test_alembic_check_detects_no_model_drift(tmp_path: Path) -> None:
+    db_file = tmp_path / "alembic_check_test.db"
+    cfg = _make_alembic_config(f"sqlite+aiosqlite:///{db_file}")
+
+    command.upgrade(cfg, "head")
+    command.check(cfg)

@@ -67,6 +67,8 @@ def configure_logging(level: str = "INFO") -> None:
         root.addHandler(handler)
     else:
         for handler in root.handlers:
+            if type(handler).__name__ in {"LogCaptureHandler", "_LiveLoggingNullHandler"}:
+                continue
             handler.setFormatter(formatter)
 
 

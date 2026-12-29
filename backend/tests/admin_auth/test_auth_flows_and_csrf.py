@@ -406,7 +406,7 @@ async def test_rag_admin_endpoints_enforce_real_get_current_admin_and_record_aud
         headers={"Authorization": f"Bearer {access_token}"},
         json={
             "source_title": "Entegrasyon Yönergesi",
-            "source_url": "https://univ.edu.tr/staj-yonergesi",
+            "source_url": "https://ym.erciyes.edu.tr/staj-yonergesi",
             "source_type": "DIRECTIVE",
             "priority": 1,
             "published_at": "2026-11-27T10:00:00Z",
