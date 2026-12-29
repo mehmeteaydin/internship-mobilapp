@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -36,9 +37,20 @@ class RagSourceCreate(BaseModel):
     @field_validator("source_url")
     @classmethod
     def validate_url(cls, value: str) -> str:
-        if not (value.startswith("https://") or value.startswith("http://")):
-            raise ValueError("source_url must start with http:// or https://")
-        return value
+        cleaned = value.strip()
+        parsed = urlparse(cleaned)
+        if parsed.scheme.lower() not in {"http", "https"}:
+            raise ValueError("source_url yalnızca erciyes.edu.tr ve alt alan adlarına ait http(s):// adresleri olabilir.")
+        if parsed.username or parsed.password:
+            raise ValueError("source_url yalnızca erciyes.edu.tr ve alt alan adlarına ait http(s):// adresleri olabilir.")
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        is_allowed_host = host == "erciyes.edu.tr"
+        if not is_allowed_host and host.endswith(".erciyes.edu.tr"):
+            prefix = host[: -len(".erciyes.edu.tr")]
+            is_allowed_host = bool(prefix) and not prefix.startswith(".") and ".." not in prefix
+        if not is_allowed_host:
+            raise ValueError("source_url yalnızca erciyes.edu.tr ve alt alan adlarına ait http(s):// adresleri olabilir.")
+        return cleaned
 
 
 class RagSourceResponse(BaseModel):

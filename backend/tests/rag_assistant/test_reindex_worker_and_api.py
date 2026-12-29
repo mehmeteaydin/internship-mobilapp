@@ -21,12 +21,12 @@ async def test_source_crud_enqueue_duplicate_guard_and_soft_archive(rag_db_env, 
 
     create_payload = {
         "source_title": "Test Staj Duyurusu",
-        "source_url": "https://bilgisayar.univ.edu.tr/duyuru-test",
+        "source_url": "https://ym.erciyes.edu.tr/tr/duyuru-test",
         "source_type": "COMMITTEE_RULE",
         "priority": 2,
         "published_at": "2026-11-25T10:00:00Z",
         "source_version": "2026.9",
-        "raw_content": "## Karar 2026/99 — Deneme Kuralı\nStaj başvurularında ıslak imza yerine karekodlu belge geçerlidir.",
+        "raw_content": "## Duyuru — Deneme Kuralı\nStaj başvurularında ıslak imza yerine karekodlu belge geçerlidir.",
     }
     create_resp = await client.post("/api/v1/admin/rag/sources", json=create_payload)
     assert create_resp.status_code == 201
@@ -139,3 +139,42 @@ def test_docx_template_contains_required_placeholders_in_all_sections() -> None:
     found = set(re.findall(r"\{\{(\w+)\}\}", "\n".join(chunks)))
     missing = set(schema["required_placeholders"]) - found
     assert not missing
+
+
+@pytest.mark.asyncio
+async def test_create_source_enforces_erciyes_domain_allowlist(rag_db_env, client) -> None:
+    base_payload = {
+        "source_title": "Alan Adı Test Kaynağı",
+        "source_type": "COMMITTEE_RULE",
+        "priority": 2,
+        "published_at": "2026-12-29T10:00:00Z",
+        "source_version": "2026.12",
+        "raw_content": "## Duyuru — Test\nBu içerik alan adı doğrulama testi içindir.",
+    }
+
+    rejected_urls = [
+        "https://muhendislik.univ.edu.tr/staj-yonergesi",
+        "https://bilgisayar.univ.edu.tr/staj-komisyonu-esaslari",
+        "https://evil.com/staj",
+        "https://noterciyes.edu.tr/staj",
+        "https://erciyes.edu.tr.evil.com/staj",
+        "https://erciyes.edu.tr@evil.com/staj",
+    ]
+    for bad_url in rejected_urls:
+        resp = await client.post(
+            "/api/v1/admin/rag/sources",
+            json={**base_payload, "source_url": bad_url},
+        )
+        assert resp.status_code == 422, f"Expected 422 for {bad_url}, got {resp.status_code}"
+
+    allowed_urls = [
+        "https://erciyes.edu.tr/tr/staj",
+        "https://ym.erciyes.edu.tr/tr/staj-duyuru",
+        "https://ogrisl.erciyes.edu.tr/tr/staj-formlari",
+    ]
+    for good_url in allowed_urls:
+        resp = await client.post(
+            "/api/v1/admin/rag/sources",
+            json={**base_payload, "source_url": good_url},
+        )
+        assert resp.status_code == 201, f"Expected 201 for {good_url}, got {resp.status_code}: {resp.text}"

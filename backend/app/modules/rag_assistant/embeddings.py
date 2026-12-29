@@ -61,7 +61,7 @@ _SYNONYM_GROUPS: tuple[tuple[str, ...], ...] = (
     ("yurtdisi", "yurt", "yurtdışı", "abroad"),
     ("sgk", "sigorta", "prim", "ise", "giris", "bildirge"),
     ("obisis", "obs", "sistem"),
-    ("itiraz", "red", "reddedildi", "kabul", "edilmesi"),
+    ("itiraz", "red", "reddedildi", "reddedilen"),
     ("kargo", "posta", "taahhutlu", "sehir", "disi"),
     ("mezun", "bitirmis", "sadece"),
     ("muaf", "muafiyet", "denklik", "saydirma", "intibak"),

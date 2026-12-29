@@ -24,6 +24,15 @@ async def test_golden_set_end_to_end(rag_db_env, client) -> None:
         resp = await client.post("/api/v1/assistant/ask", json={"question": case["question"]})
         assert resp.status_code == 200, f"{case['id']} returned {resp.status_code}"
         body = resp.json()
+        assert "univ.edu.tr" not in body["answer"].lower(), f"{case['id']} leaked univ.edu.tr in answer"
+        assert (
+            "bilgisayar mühendisliği" not in body["answer"].lower()
+        ), f"{case['id']} leaked Bilgisayar Mühendisliği in answer"
+        for c in body["citations"]:
+            assert "univ.edu.tr" not in c["source_url"].lower(), f"{case['id']} cited univ.edu.tr URL: {c}"
+            assert (
+                "bilgisayar mühendisliği" not in c["source_title"].lower()
+            ), f"{case['id']} cited Bilgisayar Mühendisliği title: {c}"
         expected = case["expected_behavior"]
 
         if expected == "PII_MASKED_ANSWER":
