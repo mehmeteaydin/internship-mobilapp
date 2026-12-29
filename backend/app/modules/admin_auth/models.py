@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, JsonDictType, utcnow
@@ -12,6 +12,7 @@ from app.core.database import Base, JsonDictType, utcnow
 
 class AdminUser(Base):
     __tablename__ = "admin_users"
+    __table_args__ = (UniqueConstraint("email", name="uq_admin_users_email"),)
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: str(uuid.uuid4()))
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)

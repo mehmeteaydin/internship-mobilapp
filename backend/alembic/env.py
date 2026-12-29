@@ -14,7 +14,7 @@ from app.core.db_models import Base, RagBase
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = [Base.metadata, RagBase.metadata]
 
@@ -32,6 +32,24 @@ def _resolve_database_url() -> str:
     return url
 
 
+def _include_object(object_, name, type_, reflected, compare_to) -> bool:
+    # Postgres-only pgvector HNSW partial index managed explicitly in migration 20261127_01_rag.
+    if type_ == "index" and name == "ix_rag_documents_embedding_hnsw":
+        return False
+    return True
+
+
+def _compare_type(
+    context, inspected_column, metadata_column, inspected_type, metadata_type
+) -> bool | None:
+    if (
+        inspected_column.table.name == "rag_documents"
+        and inspected_column.name == "embedding"
+    ):
+        return False
+    return None
+
+
 def run_migrations_offline() -> None:
     url = _resolve_database_url()
     context.configure(
@@ -39,7 +57,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        compare_type=True,
+        include_object=_include_object,
+        compare_type=_compare_type,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -49,7 +68,8 @@ def do_run_migrations(connection: Connection) -> None:
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
-        compare_type=True,
+        include_object=_include_object,
+        compare_type=_compare_type,
     )
     with context.begin_transaction():
         context.run_migrations()
