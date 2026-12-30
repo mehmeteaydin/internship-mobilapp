@@ -36,28 +36,33 @@ class SectionCard extends StatelessWidget {
           ),
         ],
       ),
-      child: Padding(
-        padding: padding,
-        child: title == null
-            ? child
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          title!,
-                          style: Theme.of(context).textTheme.titleLarge,
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: padding,
+          child: title == null
+              ? child
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            title!,
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
                         ),
-                      ),
-                      if (trailing != null) trailing!,
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  child,
-                ],
-              ),
+                        if (trailing != null) trailing!,
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    child,
+                  ],
+                ),
+        ),
       ),
     );
   }
