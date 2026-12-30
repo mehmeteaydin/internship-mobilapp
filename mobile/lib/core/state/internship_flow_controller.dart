@@ -812,7 +812,8 @@ class InternshipFlowController extends ChangeNotifier {
 
     try {
       final generated = await _apiService.generateDocument(
-        payload: payload,
+        // Bu şablonda sorulmayan alanlar boş metin yerine hiç gönderilmez.
+        payload: {...payload}..removeWhere((_, value) => value == ''),
         fallbackFilename: fallbackFilename,
         fallbackContentType: fallbackContentType,
         authorizationToken: effectiveToken,

@@ -816,6 +816,49 @@ void main() {
       expect(company.isExpanded, isTrue);
     });
 
+    test('omits blank fields and hides technical validation text', () async {
+      Map<String, dynamic>? sent;
+      final api = PublicApiService(
+        client: MockClient((http.Request request) async {
+          sent = jsonDecode(request.body) as Map<String, dynamic>;
+          return _jsonResponse({
+            'code': 'VALIDATION_ERROR',
+            'message': 'İstek verisi doğrulanamadı.',
+            'details': {
+              'errors': [
+                {
+                  'loc': ['body', 'phone'],
+                  'msg': 'String should have at least 5 characters',
+                },
+              ],
+            },
+          }, 422);
+        }),
+        baseUrl: 'http://localhost:8000',
+      );
+      final controller = InternshipFlowController(apiService: api);
+      addTearDown(() {
+        controller.dispose();
+        api.dispose();
+      });
+      final outcome = await controller.generateAndDownloadDocument(
+        template: controller.fillableTemplates.first,
+        outputExtension: 'pdf',
+        payload: const {
+          'student_name': 'Test',
+          'company_name': '',
+          'checklist_docs_completed': false,
+        },
+        authorizationToken: 'tok',
+      );
+      expect(sent, containsPair('checklist_docs_completed', false));
+      expect(sent, isNot(contains('company_name')));
+      expect(
+        outcome.message,
+        'Form alanlarını kontrol edin: Telefon eksik veya geçersiz',
+      );
+    });
+
     test('period codes are shown as readable names', () {
       expect(periodDisplayName('Y3_SUM'), '3. Sınıf Yaz');
       expect(periodDisplayName('Y2_SEM'), '2. Sınıf Sömestr');
