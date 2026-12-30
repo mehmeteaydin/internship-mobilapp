@@ -8,11 +8,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-from alembic import command as alembic_command
 from alembic.config import Config
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from alembic import command as alembic_command
 from app.core.errors import ApiError
 from app.modules.rag_assistant.chunking import compute_sha256
 from app.modules.rag_assistant.embeddings import DeterministicSemanticEmbedder

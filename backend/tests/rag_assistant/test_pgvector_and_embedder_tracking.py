@@ -6,7 +6,6 @@ from collections.abc import AsyncGenerator
 from datetime import datetime, timezone
 
 import pytest
-from alembic import command as alembic_command
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -14,6 +13,7 @@ from sqlalchemy import Float
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from alembic import command as alembic_command
 from app.modules.rag_assistant.chunking import compute_sha256
 from app.modules.rag_assistant.deps import get_current_admin_identity, get_rag_db
 from app.modules.rag_assistant.embeddings import (
@@ -173,7 +173,7 @@ def test_describe_embedder_returns_stable_fingerprints() -> None:
     det = describe_embedder(DeterministicSemanticEmbedder())
     assert det["backend"] == "deterministic"
     assert det["dimensions"] == 384
-    assert det["fingerprint"] == "deterministic:turkish-stem-synonym-blake2b-v1:384"
+    assert det["fingerprint"] == "deterministic:turkish-stem-synonym-blake2b-v2:384"
 
     http_emb = describe_embedder(
         HttpZeroRetentionEmbedder("https://api.example/embeddings", "sk-dummy", model="text-embedding-3-small")
