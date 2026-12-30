@@ -340,9 +340,15 @@ class DocumentsScreenState extends State<DocumentsScreen> {
     return fillableTemplates.first;
   }
 
+  bool _submitAttempted = false;
+
   bool validateAndReveal() {
     final valid = _formKey.currentState?.validate() ?? true;
-    if (!valid) _revealInvalidFields();
+    if (!valid) {
+      // Hatalar ilk denemeden önce değil, bu andan sonra yazdıkça güncellenir.
+      setState(() => _submitAttempted = true);
+      _revealInvalidFields();
+    }
     return valid;
   }
 
@@ -537,7 +543,9 @@ class DocumentsScreenState extends State<DocumentsScreen> {
             const SizedBox(height: 14),
             Form(
               key: _formKey,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
+              autovalidateMode: _submitAttempted
+                  ? AutovalidateMode.onUserInteraction
+                  : AutovalidateMode.disabled,
               child: DocumentFormSections(
                 selectedTemplate: selectedTemplate,
                 outputFormatIndex: _draft.outputFormatIndex,

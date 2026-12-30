@@ -278,18 +278,23 @@ class DocumentFormSections extends StatelessWidget {
     );
   }
 
+  String _sentenceStart(String label) {
+    final first = label[0] == 'i' ? 'İ' : label[0].toUpperCase();
+    return '$first${label.substring(1)}';
+  }
+
   String? _validateMinLen(String? value, String label, int minLen) {
     final trimmed = (value ?? '').trim();
-    if (trimmed.isEmpty) return '$label zorunludur.';
+    if (trimmed.isEmpty) return '${_sentenceStart(label)} zorunludur.';
     if (trimmed.length < minLen) {
-      return '$label en az $minLen karakter olmalıdır.';
+      return '${_sentenceStart(label)} en az $minLen karakter olmalıdır.';
     }
     return null;
   }
 
   String? _validateEmail(String? value, String label) {
     final trimmed = (value ?? '').trim();
-    if (trimmed.isEmpty) return '$label zorunludur.';
+    if (trimmed.isEmpty) return '${_sentenceStart(label)} zorunludur.';
     if (!trimmed.contains('@') || !trimmed.contains('.')) {
       return 'Geçerli bir $label adresi girin.';
     }
@@ -298,7 +303,7 @@ class DocumentFormSections extends StatelessWidget {
 
   String? _validatePhone(String? value, String label) {
     final trimmed = (value ?? '').trim();
-    if (trimmed.isEmpty) return '$label zorunludur.';
+    if (trimmed.isEmpty) return '${_sentenceStart(label)} zorunludur.';
     final digits = trimmed.replaceAll(RegExp(r'\D'), '');
     if (digits.length < 5) {
       return 'Geçerli bir $label girin.';
