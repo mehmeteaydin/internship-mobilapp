@@ -51,6 +51,7 @@ _STOPWORDS = {
     "edebilir",
     "gerekiyor",
     "lazim",
+    "fazla",
 }
 
 # Canonical Turkish internship synonym groups so paraphrased student questions match official FAQ terms
@@ -94,6 +95,8 @@ def normalize_turkish(text: str) -> str:
     lowered = lowered.replace("e posta", "eposta").replace("e-posta", "eposta")
     lowered = lowered.replace("yurt disi", "yurtdisi").replace("yurt disinda", "yurtdisi")
     lowered = lowered.replace("is yeri", "isyeri").replace("is gunu", "isgunu")
+    # Students write "İSG"; the official texts spell the course name out.
+    lowered = re.sub(r"\bis sagligi(?: ve (?:is )?guvenligi)?\b", "isg", lowered)
     return re.sub(r"['’`\".,;:!?()\[\]{}/\\—\-]+", " ", lowered)
 
 
@@ -252,7 +255,7 @@ def describe_embedder(embedder: EmbeddingProvider) -> dict[str, Any]:
     """Return backend/model/dimension metadata and fingerprint for reindex drift checks."""
     if isinstance(embedder, DeterministicSemanticEmbedder):
         backend = "deterministic"
-        model = "turkish-stem-synonym-blake2b-v1"
+        model = "turkish-stem-synonym-blake2b-v2"
         dimensions = int(embedder.dimensions)
     elif isinstance(embedder, LocalFastEmbedProvider):
         backend = "fastembed"
