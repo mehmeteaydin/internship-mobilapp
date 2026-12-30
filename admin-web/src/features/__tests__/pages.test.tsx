@@ -278,7 +278,7 @@ describe("admin-web page flows (E-06)", () => {
         {
           id: "aud-1",
           admin_id: "komisyon@erciyes.edu.tr",
-          action: "rules.published",
+          action: "rule_set.published",
           entity_type: "rule_sets",
           entity_id: "rs-draft-1",
           payload_summary: { version_tag: "v3.2.0", approved_by: "Karar No: 2026/12" },
@@ -297,7 +297,7 @@ describe("admin-web page flows (E-06)", () => {
     });
 
     fireEvent.change(screen.getByLabelText("İşlem Türü"), {
-      target: { value: "rules.published" },
+      target: { value: "rule_set.published" },
     });
     fireEvent.change(screen.getByLabelText("Başlangıç Tarihi"), {
       target: { value: "2026-12-01" },
@@ -306,7 +306,7 @@ describe("admin-web page flows (E-06)", () => {
     await waitFor(() => {
       expect(listSpy).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          action: "rules.published",
+          action: "rule_set.published",
           from_date: "2026-12-01",
         })
       );

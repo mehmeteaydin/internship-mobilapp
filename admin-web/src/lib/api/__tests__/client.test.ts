@@ -422,7 +422,7 @@ describe("adminApi client ErrorEnvelope and refresh mutex", () => {
     const sampleItem = {
       id: "log-1",
       admin_id: "komisyon@erciyes.edu.tr",
-      action: "rules.published",
+      action: "rule_set.published",
       entity_type: "rule_sets",
       entity_id: "rs-1",
       payload_summary: { version_tag: "v3.2.0", approved_by: "Karar No: 2026/12" },
@@ -443,7 +443,7 @@ describe("adminApi client ErrorEnvelope and refresh mutex", () => {
     );
 
     const withHeader = await mod.adminApi.listAuditLogs({
-      action: "rules.published",
+      action: "rule_set.published",
       entity_type: "rule_sets",
       from_date: "2026-12-01",
       to_date: "2026-12-31",
@@ -451,7 +451,7 @@ describe("adminApi client ErrorEnvelope and refresh mutex", () => {
       offset: 0,
     });
     expect(requestedUrls[0]).toContain(
-      "/api/v1/admin/audit-logs?action=rules.published&entity_type=rule_sets&from_date=2026-12-01&to_date=2026-12-31&limit=20&offset=0"
+      "/api/v1/admin/audit-logs?action=rule_set.published&entity_type=rule_sets&from_date=2026-12-01&to_date=2026-12-31&limit=20&offset=0"
     );
     expect(withHeader).toEqual({ items: [sampleItem], total: 42 });
 

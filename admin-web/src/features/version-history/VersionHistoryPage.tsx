@@ -8,6 +8,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Alert, Dialog, Table } from "@/components/ui/primitives";
 import { adminApi, ApiClientError } from "@/lib/api/client";
 import type { RuleSetRecord, SimulateDiffResponse } from "@/lib/api/types";
+import { periodLabel, statusLabel } from "@/lib/labels";
 import { formatApiError } from "../auth/AuthContext";
 import { computeNextDraftVersionTag } from "./versionTag";
 
@@ -254,7 +255,7 @@ export function VersionHistoryPage({
                   <td className="py-2.5 pr-3 text-xs text-slate-600">{rs.approved_by ?? "Taslak"}</td>
                   <td className="flex justify-end gap-2 py-2.5">
                     <Button variant="outline" size="sm" disabled={anyPending} onClick={() => handleSimulate(rs.id)}>
-                      <Play className="h-3.5 w-3.5" /> Simulate & Diff
+                      <Play className="h-3.5 w-3.5" /> Etkisini Simüle Et
                     </Button>
                     {rs.status === "DRAFT" ? (
                       <>
@@ -301,7 +302,7 @@ export function VersionHistoryPage({
         <Card>
           <CardHeader>
             <CardTitle>
-              Simülasyon & Diff Sonucu ({simResult.summary.changed_profiles}/{simResult.summary.total_profiles} Profil Değişti)
+              Simülasyon Sonucu ({simResult.summary.changed_profiles}/{simResult.summary.total_profiles} Profil Değişti)
             </CardTitle>
             <CardDescription>
               Baz alınan aktif sürüm: {simResult.baseline_rule_set_id} → Test edilen: {simResult.draft_rule_set_id}
@@ -322,16 +323,16 @@ export function VersionHistoryPage({
                   <tr key={row.profile_id} className="border-b last:border-none">
                     <td className="py-2 pr-3 text-xs font-medium">{row.profile_label}</td>
                     <td className="py-2 pr-3">
-                      <Badge variant="outline">{row.before_status}</Badge>
+                      <Badge variant="outline">{statusLabel(row.before_status)}</Badge>
                     </td>
                     <td className="py-2 pr-3">
-                      <Badge variant={row.changed ? "warning" : "success"}>{row.after_status}</Badge>
+                      <Badge variant={row.changed ? "warning" : "success"}>{statusLabel(row.after_status)}</Badge>
                     </td>
                     <td className="py-2 pr-3 text-xs text-slate-600">
                       {row.affected_periods.length === 0
                         ? "Değişiklik yok"
                         : row.affected_periods
-                            .map((p) => `${p.period}: ${p.before} → ${p.after}`)
+                            .map((p) => `${periodLabel(p.period)}: ${statusLabel(p.before)} → ${statusLabel(p.after)}`)
                             .join(", ")}
                     </td>
                   </tr>
@@ -390,9 +391,9 @@ export function VersionHistoryPage({
                       <strong>{row.profile_label}:</strong>{" "}
                       {row.affected_periods.length > 0
                         ? row.affected_periods
-                            .map((p) => `${p.period} (${p.before} → ${p.after})`)
+                            .map((p) => `${periodLabel(p.period)} (${statusLabel(p.before)} → ${statusLabel(p.after)})`)
                             .join(", ")
-                        : `${row.before_status} → ${row.after_status}`}
+                        : `${statusLabel(row.before_status)} → ${statusLabel(row.after_status)}`}
                     </li>
                   ))}
                 </ul>

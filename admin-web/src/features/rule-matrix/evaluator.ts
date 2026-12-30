@@ -115,7 +115,7 @@ export function evaluateMatrixCell(
 
     if (isAfterStart) {
       baseStatus = "ELIGIBLE";
-      note = "İSG 2 sonrası süresiz uygun (retroactive=false).";
+      note = "İSG 2 sonrası süresiz uygun; geriye dönük açılmaz.";
     } else {
       note = "Geçiş öncesi dönem (geriye dönük açılmaz).";
     }
@@ -150,7 +150,7 @@ export function evaluateMatrixCell(
       periodType,
       status: override.status,
       maxCount: override.max_count_info ?? maxCount,
-      note: `Override (${override.override_id}): ${override.reason}`,
+      note: `Komisyon kararı: ${override.reason}`,
       overriddenBy: override.override_id,
     };
   }
