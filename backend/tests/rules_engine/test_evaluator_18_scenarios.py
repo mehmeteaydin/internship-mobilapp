@@ -342,7 +342,7 @@ def test_s15_limits_are_informational_only_no_past_internship_tracking() -> None
             evaluation_date=EVAL_DATE,
         ),
     )
-    assert "STJ" in res.informational_limits_note
+    assert "daha önce tamamladığınız stajlar" in res.informational_limits_note
     pmap = _period_map(res)
     assert pmap["Y1_SUM"].max_count_info == 1
     assert pmap["Y2_SUM"].max_count_info == 2

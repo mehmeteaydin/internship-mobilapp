@@ -35,8 +35,8 @@ _EXEMPT_GRADES = {"MU", "ET"}
 _IN_PROGRESS_TOKENS = {"IN_PROGRESS", "DEVAM EDIYOR", "DEVAM", "SURUYOR"}
 
 _INFORMATIONAL_LIMITS_NOTE = (
-    "Dönem staj limitleri (SEM max 1, SUM max 2, Y1_SUM max 1) yalnızca bilgilendirme amaçlıdır; "
-    "MVP kapsamında geçmiş/tamamlanmış staj (STJ) sayımı yapılmaz."
+    "Dönem başına staj sayısı sınırları yalnızca bilgilendirme amaçlıdır; "
+    "daha önce tamamladığınız stajlar bu hesapta sayılmaz."
 )
 
 
@@ -230,7 +230,7 @@ def evaluate_eligibility(
         is_review_profile = True
         if student.only_internship_remaining:
             warnings.append(
-                "Sadece stajı kalan öğrenci profili MVP kapsamında Bölüm Staj Komisyonu incelemesine yönlendirilir."
+                "Sadece stajı kalan öğrenciler Bölüm Staj Komisyonu incelemesine yönlendirilir."
             )
         if cat1 == "AMBIGUOUS" or cat2 == "AMBIGUOUS":
             warnings.append(
@@ -291,7 +291,7 @@ def evaluate_eligibility(
                     period_type=period_type,
                     status="NOT_ELIGIBLE",
                     max_count_info=0,
-                    reason="1. sınıf Sömestr (Y1_SEM) mutlak yasaktır (Özel Kural).",
+                    reason="1. sınıfın sömestr tatilinde staj yapılamaz.",
                 )
             )
             continue
