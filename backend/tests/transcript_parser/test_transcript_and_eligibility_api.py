@@ -5,7 +5,9 @@ import html
 import json
 import sys
 from collections.abc import AsyncGenerator
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pymupdf
 import pytest
@@ -115,10 +117,135 @@ async def _publish_default_rules(ac: AsyncClient, auth_headers: dict[str, str]) 
     pub = await ac.post(
         f"/api/v1/admin/rules/{rule_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Bölüm Staj Komisyonu"},
+        json={"approved_by": "Bölüm Staj Komisyonu", "lock_version": 1},
     )
     assert pub.status_code == 200
     return rule_id
+
+
+async def _create_period(
+    ac: AsyncClient,
+    auth_headers: dict[str, str],
+    period_id: str,
+    *,
+    starts_in: int = 30,
+    ends_in: int = 120,
+) -> None:
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    start = (today + timedelta(days=starts_in)).isoformat()
+    end = (today + timedelta(days=ends_in)).isoformat()
+    resp = await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": period_id,
+            "academic_year": "2026-2027",
+            "academic_year_index": int(period_id[1]),
+            "period_type": period_id[3:],
+            "start_date": start,
+            "end_date": end,
+            "internship_start_date": start,
+            "internship_end_date": end,
+        },
+    )
+    assert resp.status_code == 201
+
+
+async def _analyze_and_evaluate(
+    ac: AsyncClient,
+    lines: list[str],
+    *,
+    class_year: int | None = None,
+) -> tuple[dict, dict]:
+    analyzed = (
+        await ac.post(
+            "/api/v1/transcript/analyze",
+            files={"file": ("t.pdf", _make_pdf_bytes(lines), "application/pdf")},
+        )
+    ).json()
+    confirmed = copy.deepcopy(analyzed["parser_snapshot"])
+    if class_year is not None:
+        confirmed["current_class_year"] = class_year
+    resp = await ac.post(
+        "/api/v1/eligibility/evaluate",
+        json={
+            "parser_snapshot": analyzed["parser_snapshot"],
+            "confirmed_snapshot": confirmed,
+            "transcript_analysis_token": analyzed["transcript_analysis_token"],
+            "student_confirmed": True,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    return analyzed, resp.json()
+
+
+_ISG2_PASSED_YEAR3 = ["6. Yarıyıl", "YZ 310 İş Sağlığı ve Güvenliği II 2 CB"]
+
+
+@pytest.mark.asyncio
+async def test_documents_limited_to_open_defined_periods_of_current_class(transcript_api_env) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+    await _create_period(ac, auth_headers, "Y4_SEM", starts_in=-60, ends_in=-5)  # closed
+    await _create_period(ac, auth_headers, "Y4_SUM")
+    await _create_period(ac, auth_headers, "Y5_SUM")  # next class year
+    # Y5_SEM is deliberately not defined in the calendar.
+
+    _, ev = await _analyze_and_evaluate(
+        ac, ["OBS Transkript Belgesi", "Sınıfı: 4", *_ISG2_PASSED_YEAR3]
+    )
+    assert {"Y4_SUM", "Y5_SEM", "Y5_SUM"} <= set(ev["eligible_period_ids"])
+    assert ev["document_period_ids"] == ["Y4_SUM"]
+    claims = verify_document_authorization_token(
+        ev["document_authorization_token"], keys=TEST_HMAC_KEYS
+    )
+    assert claims.eligible_period_ids == ["Y4_SUM"]
+
+
+@pytest.mark.asyncio
+async def test_eligible_student_without_any_open_period_gets_guidance_not_token(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+    _, ev = await _analyze_and_evaluate(
+        ac, ["OBS Transkript Belgesi", "Sınıfı: 4", *_ISG2_PASSED_YEAR3]
+    )
+    assert ev["overall_status"] == "ELIGIBLE"
+    assert ev["document_authorized"] is False
+    assert ev["document_authorization_token"] is None
+    assert "açık bir staj dönemi" in ev["commission_guidance"]
+
+
+@pytest.mark.asyncio
+async def test_only_server_computed_class_year_correction_keeps_document_right(
+    transcript_api_env,
+) -> None:
+    ac, auth_headers = transcript_api_env
+    await _publish_default_rules(ac, auth_headers)
+    for pid in ("Y3_SUM", "Y4_SUM", "Y5_SUM"):
+        await _create_period(ac, auth_headers, pid)
+    # Printed class year is 3, but the terms and document date say 4.
+    lines = [
+        "NOT DOKUM BELGESI (TRANSCRIPT) — https://www.turkiye.gov.tr/belge-dogrulama",
+        "Belge Tarihi: 15.12.2026",
+        "Sinifi / Donemi : 3. Sinif / 6 Donem",
+        "2023-2024 Guz Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+        "YZ 107 IS SAGLIGI VE GUVENLIGI I Z Tr. 2 0 2 AA 4.0",
+        "2025-2026 Bahar Donemi Dersin Statusu Ogretim Dili AKTS Not Puan Aciklama",
+        "YZ 310 IS SAGLIGI VE GUVENLIGI II Z Tr. 2 0 2 CB 3.0",
+    ]
+    analyzed, fixed = await _analyze_and_evaluate(ac, lines, class_year=4)
+    assert analyzed["parser_snapshot"]["current_class_year"] == 3
+    assert fixed["modified_fields"] == ["current_class_year"]
+    assert fixed["student_declared"] is False
+    assert fixed["document_period_ids"] == ["Y4_SUM"]
+    assert fixed["document_authorized"] is True
+
+    # Any other class year is still an unverified declaration.
+    _, forged = await _analyze_and_evaluate(ac, lines, class_year=5)
+    assert forged["student_declared"] is True
+    assert forged["document_authorization_token"] is None
 
 
 @pytest.mark.asyncio
@@ -127,6 +254,8 @@ async def test_end_to_end_analyze_and_evaluate_issues_valid_document_authorizati
 ) -> None:
     ac, auth_headers = transcript_api_env
     rule_id = await _publish_default_rules(ac, auth_headers)
+    await _create_period(ac, auth_headers, "Y2_SEM", starts_in=5, ends_in=25)
+    await _create_period(ac, auth_headers, "Y2_SUM")
 
     alias_resp = await ac.post(
         "/api/v1/admin/course-aliases",
@@ -480,6 +609,7 @@ async def test_t02_past_periods_excluded_for_4th_year_isg2_student(
 ) -> None:
     ac, auth_headers = transcript_api_env
     await _publish_default_rules(ac, auth_headers)
+    await _create_period(ac, auth_headers, "Y4_SEM")
 
     pdf_bytes = _make_pdf_bytes(
         [
@@ -570,9 +700,6 @@ async def test_t02_4th_year_with_only_y1_isg1_gets_no_eligible_periods_and_no_to
 async def test_t02_same_class_year_closed_window_excluded_from_db_periods(
     transcript_api_env,
 ) -> None:
-    from datetime import datetime, timedelta
-    from zoneinfo import ZoneInfo
-
     ac, auth_headers = transcript_api_env
     await _publish_default_rules(ac, auth_headers)
 

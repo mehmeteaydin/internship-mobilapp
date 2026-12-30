@@ -7,6 +7,7 @@ import io
 import json
 import sys
 from collections.abc import AsyncGenerator
+from datetime import date
 from pathlib import Path
 
 import pymupdf
@@ -151,6 +152,24 @@ async def doc_api_env(tmp_path: Path):
     await engine.dispose()
 
 
+async def _ensure_y2_summer_2026(ac: AsyncClient, auth_headers: dict[str, str]) -> None:
+    resp = await ac.post(
+        "/api/v1/admin/academic-periods",
+        headers=auth_headers,
+        json={
+            "id": "Y2_SUM",
+            "academic_year": "2025-2026",
+            "academic_year_index": 2,
+            "period_type": "SUM",
+            "start_date": "2026-06-15",
+            "end_date": "2026-09-11",
+            "internship_start_date": "2026-06-22",
+            "internship_end_date": "2026-09-04",
+        },
+    )
+    assert resp.status_code in (201, 409)
+
+
 async def _publish_rule_set(ac: AsyncClient, auth_headers: dict[str, str], version_tag: str) -> str:
     draft = await ac.post(
         "/api/v1/admin/rules",
@@ -162,9 +181,10 @@ async def _publish_rule_set(ac: AsyncClient, auth_headers: dict[str, str], versi
     pub = await ac.post(
         f"/api/v1/admin/rules/{rule_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Bölüm Staj Komisyonu"},
+        json={"approved_by": "Bölüm Staj Komisyonu", "lock_version": 1},
     )
     assert pub.status_code == 200
+    await _ensure_y2_summer_2026(ac, auth_headers)
     return rule_id
 
 
@@ -358,8 +378,13 @@ async def test_admin_template_lifecycle_upload_activate_checksum_and_soft_archiv
 @pytest.mark.asyncio
 async def test_end_to_end_student_pipeline_generates_docx_and_pdf_with_zero_retention(
     doc_api_env,
+    monkeypatch,
 ) -> None:
     ac, auth_headers, _, _, tmpfs_dir = doc_api_env
+    # Pin "today" to the application date used below so the summer 2026 window is still open.
+    monkeypatch.setattr(
+        "app.modules.transcript_parser.service.istanbul_today", lambda: date(2026, 6, 20)
+    )
     await _publish_rule_set(ac, auth_headers, "v3.1.0")
     await _upload_and_activate_official_template(ac, auth_headers, version="3.1.0")
 
@@ -857,6 +882,24 @@ async def test_t03_finding_5_six_date_scenarios(doc_api_env) -> None:
     r_out = await ac.post("/api/v1/documents/generate", json=p_out)
     assert r_out.status_code == 422
     assert r_out.json()["code"] == "DATE_OUTSIDE_PERIOD"
+
+    # (a2) Authorized period that has no academic calendar row must never yield a document
+    undefined_token = issue_document_authorization_token(
+        analysis_hash="t03c-undefined",
+        rule_set_id=rule_id,
+        rule_version="v3.1.0",
+        eligible_period_ids=["Y5_SEM"],
+        keys=TEST_HMAC_KEYS,
+        active_kid="v1",
+    )
+    p_undef = _base_generate_payload(undefined_token, period_id="Y5_SEM")
+    p_undef["start_date"] = "2027-06-28"
+    p_undef["end_date"] = "2027-07-26"
+    p_undef["work_days"] = 20
+    p_undef["application_date"] = "2027-06-01"
+    r_undef = await ac.post("/api/v1/documents/generate", json=p_undef)
+    assert r_undef.status_code == 422
+    assert r_undef.json()["code"] == "PERIOD_NOT_DEFINED"
 
     # (b) Summer dates sent under Y3_SEM
     p_sem = _base_generate_payload(token, period_id="Y3_SEM")

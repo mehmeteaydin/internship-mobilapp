@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import Settings
 from app.core.errors import ApiError
 from app.core.hmac_tokens import (
@@ -30,7 +32,6 @@ from app.modules.transcript_parser.schemas import (
     EligibilityEvaluateResponse,
     TranscriptAnalyzeResponse,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _to_course_record(cs: CourseSnapshot) -> CourseRecordInput | None:
@@ -86,6 +87,7 @@ class TranscriptEligibilityService:
             analysis_hash=analysis_hash,
             keys=self.settings.hmac_keys,
             active_kid=self.settings.hmac_active_kid,
+            computed_class_year=parsed.computed_class_year,
             expire_minutes=self.settings.transcript_token_expire_minutes,
         )
         return TranscriptAnalyzeResponse(
@@ -106,7 +108,7 @@ class TranscriptEligibilityService:
         parser_hash = compute_canonical_snapshot_hash(
             normalize_snapshot_for_hash(payload.parser_snapshot)
         )
-        verify_transcript_analysis_token(
+        analysis_claims = verify_transcript_analysis_token(
             payload.transcript_analysis_token,
             keys=self.settings.hmac_keys,
             expected_analysis_hash=parser_hash,
@@ -117,7 +119,15 @@ class TranscriptEligibilityService:
             payload.parser_snapshot,
             payload.confirmed_snapshot,
         )
-        student_declared = len(modified_fields) > 0
+        # Picking the class year the server itself computed from the transcript is not a declaration.
+        class_year_verified = (
+            analysis_claims.computed_class_year is not None
+            and payload.confirmed_snapshot.current_class_year
+            == analysis_claims.computed_class_year
+        )
+        student_declared = any(
+            field != "current_class_year" or not class_year_verified for field in modified_fields
+        )
         declaration_badge = (
             "Öğrenci Beyanına Dayalı (Transkriptten Doğrulanmadı)"
             if student_declared
@@ -131,6 +141,7 @@ class TranscriptEligibilityService:
         current_class_year = payload.confirmed_snapshot.current_class_year
         all_periods = await AcademicCalendarService(self.db).list_periods()
         closed_period_ids: list[str] = []
+        open_period_ids: set[str] = set()
         for period_type in ("SEM", "SUM"):
             matching = [
                 p
@@ -140,6 +151,13 @@ class TranscriptEligibilityService:
             ]
             if matching and all(p.internship_end_date < eval_date for p in matching):
                 closed_period_ids.append(f"Y{current_class_year}_{period_type}")
+            # Documents need a calendar window that exists and has not ended (looked up by canonical id).
+            open_period_ids.update(
+                p.id
+                for p in matching
+                if p.id == f"Y{current_class_year}_{period_type}"
+                and p.internship_end_date >= eval_date
+            )
 
         student_input = StudentEligibilityInput(
             current_class_year=current_class_year,
@@ -154,11 +172,17 @@ class TranscriptEligibilityService:
         )
         eval_result = evaluate_eligibility(config, student_input)
 
+        # Future class years stay visible for planning, but their dates are not announced yet,
+        # so official forms are limited to open periods of the student's current class year.
+        document_period_ids = [
+            pid for pid in eval_result.eligible_period_ids if pid in open_period_ids
+        ]
+
         document_authorized = (
             eval_result.overall_status == "ELIGIBLE"
             and payload.student_confirmed is True
             and not student_declared
-            and len(eval_result.eligible_period_ids) > 0
+            and len(document_period_ids) > 0
         )
 
         document_token: str | None = None
@@ -168,7 +192,7 @@ class TranscriptEligibilityService:
                 analysis_hash=parser_hash,
                 rule_set_id=active_rs.id,
                 rule_version=active_rs.version_tag,
-                eligible_period_ids=eval_result.eligible_period_ids,
+                eligible_period_ids=document_period_ids,
                 keys=self.settings.hmac_keys,
                 active_kid=self.settings.hmac_active_kid,
                 expire_minutes=self.settings.document_token_expire_minutes,
@@ -185,6 +209,11 @@ class TranscriptEligibilityService:
             commission_guidance = (
                 "Koşullu veya inceleme gerektiren sonuçlarla otomatik resmî belge üretilemez; "
                 "lütfen Bölüm Staj Komisyonuna danışın."
+            )
+        elif eval_result.overall_status == "ELIGIBLE" and not document_period_ids:
+            commission_guidance = (
+                "Staj yapmaya uygunsunuz; ancak bulunduğunuz sınıf için şu anda açık bir staj dönemi "
+                "tanımlı değil. Dönem tarihleri açıklandığında belge oluşturabilirsiniz."
             )
         elif eval_result.overall_status == "ELIGIBLE" and not payload.student_confirmed:
             commission_guidance = (
@@ -204,6 +233,7 @@ class TranscriptEligibilityService:
             document_authorization_token=document_token,
             document_token_expires_in_seconds=document_expires_in,
             eligible_period_ids=eval_result.eligible_period_ids,
+            document_period_ids=document_period_ids,
             periods=eval_result.periods,
             assumptions=eval_result.assumptions,
             warnings=eval_result.warnings,

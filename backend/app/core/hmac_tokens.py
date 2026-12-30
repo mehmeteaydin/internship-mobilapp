@@ -26,6 +26,8 @@ class TranscriptTokenClaims(BaseModel):
     jti: str
     kid: str
     analysis_hash: str
+    # Class year computed by the server when it contradicts the year printed on the transcript.
+    computed_class_year: int | None = None
 
 
 class DocumentAuthorizationClaims(BaseModel):
@@ -162,6 +164,7 @@ def issue_transcript_analysis_token(
     analysis_hash: str,
     keys: dict[str, str],
     active_kid: str,
+    computed_class_year: int | None = None,
     expire_minutes: int = 15,
     now: datetime | None = None,
 ) -> str:
@@ -177,6 +180,8 @@ def issue_transcript_analysis_token(
         "jti": uuid.uuid4().hex,
         "analysis_hash": analysis_hash,
     }
+    if computed_class_year is not None:
+        payload["computed_class_year"] = computed_class_year
     return _sign_hs256_jws(payload, keys=keys, active_kid=active_kid)
 
 
