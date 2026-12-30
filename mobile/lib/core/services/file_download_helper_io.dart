@@ -24,6 +24,15 @@ Future<void> cleanupTemporaryExports() async {
   }
 }
 
+/// Dosya seçicinin uygulama önbelleğine kopyaladığı transkript PDF'lerini siler.
+Future<void> cleanupPickedFiles() async {
+  try {
+    await FilePicker.platform.clearTemporaryFiles();
+  } catch (_) {
+    // Masaüstü gibi önbellek kopyası oluşturmayan platformlarda desteklenmez.
+  }
+}
+
 Future<File> _writeTempExportCopy({
   required Uint8List bytes,
   required String safeName,
@@ -148,10 +157,9 @@ Future<bool> shareSavedFile({
   required String contentType,
 }) async {
   try {
-    await Share.shareXFiles(
-      [XFile(filePath, mimeType: contentType, name: filename)],
-      subject: filename,
-    );
+    await Share.shareXFiles([
+      XFile(filePath, mimeType: contentType, name: filename),
+    ], subject: filename);
     return true;
   } on MissingPluginException {
     return false;
