@@ -176,6 +176,8 @@ export function VersionHistoryPage({
     });
   };
 
+  const versionTag = (id: string | null) => ruleSets.find((r) => r.id === id)?.version_tag ?? id ?? "—";
+
   const handleRollback = (rs: RuleSetRecord) => {
     setErrorMsg(null);
     rollbackMutation.mutate(rs);
@@ -305,7 +307,7 @@ export function VersionHistoryPage({
               Simülasyon Sonucu ({simResult.summary.changed_profiles}/{simResult.summary.total_profiles} Profil Değişti)
             </CardTitle>
             <CardDescription>
-              Baz alınan aktif sürüm: {simResult.baseline_rule_set_id} → Test edilen: {simResult.draft_rule_set_id}
+              Baz alınan aktif sürüm: {versionTag(simResult.baseline_rule_set_id)} → Test edilen: {versionTag(simResult.draft_rule_set_id)}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -326,7 +328,7 @@ export function VersionHistoryPage({
                       <Badge variant="outline">{statusLabel(row.before_status)}</Badge>
                     </td>
                     <td className="py-2 pr-3">
-                      <Badge variant={row.changed ? "warning" : "success"}>{statusLabel(row.after_status)}</Badge>
+                      <Badge variant={row.changed ? "warning" : "outline"}>{statusLabel(row.after_status)}</Badge>
                     </td>
                     <td className="py-2 pr-3 text-xs text-slate-600">
                       {row.affected_periods.length === 0
