@@ -101,11 +101,13 @@ class SmoothSegmentedControl extends StatelessWidget {
     required this.options,
     required this.selectedIndex,
     required this.onChanged,
+    this.disabledIndices = const <int>{},
   });
 
   final List<String> options;
   final int selectedIndex;
   final ValueChanged<int> onChanged;
+  final Set<int> disabledIndices;
 
   @override
   Widget build(BuildContext context) {
@@ -152,12 +154,14 @@ class SmoothSegmentedControl extends StatelessWidget {
                     Expanded(
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (selectedIndex != i) {
-                            HapticFeedback.selectionClick();
-                            onChanged(i);
-                          }
-                        },
+                        onTap: disabledIndices.contains(i)
+                            ? null
+                            : () {
+                                if (selectedIndex != i) {
+                                  HapticFeedback.selectionClick();
+                                  onChanged(i);
+                                }
+                              },
                         child: Center(
                           child: AnimatedDefaultTextStyle(
                             duration: ErciyesMotion.fast,
@@ -167,7 +171,9 @@ class SmoothSegmentedControl extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                               color: selectedIndex == i
                                   ? ErciyesColors.surface
-                                  : ErciyesColors.inkBody,
+                                  : (disabledIndices.contains(i)
+                                      ? ErciyesColors.inkMuted.withAlpha(140)
+                                      : ErciyesColors.inkBody),
                             ),
                             child: Text(
                               options[i],

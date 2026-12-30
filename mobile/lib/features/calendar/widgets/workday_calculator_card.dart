@@ -20,6 +20,7 @@ class WorkdayCalculatorCard extends StatelessWidget {
     required this.onChangeWorkDays,
     required this.onChangeWorkdayMode,
     required this.onChangePeriod,
+    this.allowSaturdayWorkday = true,
   });
 
   final List<AcademicPeriodModel> periods;
@@ -27,6 +28,7 @@ class WorkdayCalculatorCard extends StatelessWidget {
   final int targetWorkDays;
   final int workdayModeIndex; // 0: 5 gün, 1: 6 gün
   final String selectedPeriodId;
+  final bool allowSaturdayWorkday;
   final VoidCallback onPickDate;
   final ValueChanged<int> onChangeWorkDays;
   final ValueChanged<int> onChangeWorkdayMode;
@@ -59,21 +61,6 @@ class WorkdayCalculatorCard extends StatelessWidget {
 
     return SectionCard(
       title: 'Staj İş Günü Hesaplayıcı',
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-        decoration: BoxDecoration(
-          color: ErciyesColors.infoBg,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: const Text(
-          'Karar 2026/03',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: ErciyesColors.crestBlue,
-          ),
-        ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -174,8 +161,19 @@ class WorkdayCalculatorCard extends StatelessWidget {
           SmoothSegmentedControl(
             options: const ['5 İş Günü (Pzt–Cum)', '6 İş Günü (Onaylı)'],
             selectedIndex: workdayModeIndex,
+            disabledIndices: allowSaturdayWorkday ? const <int>{} : const {1},
             onChanged: onChangeWorkdayMode,
           ),
+          if (!allowSaturdayWorkday) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Aktif kurallarda Cumartesi çalışması kapalı olduğu için yalnızca 5 günlük düzen seçilebilir.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: ErciyesColors.reviewFg,
+                    fontWeight: FontWeight.w500,
+                  ),
+            ),
+          ],
           const SizedBox(height: 14),
           Text(
             'Akademik Staj Dönemi',

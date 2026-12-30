@@ -164,7 +164,24 @@ enum AssistantStatus {
   conflictDetected,
   outOfScope,
   eligibilityRedirect,
-  promptInjectionBlocked,
+  promptInjectionBlocked;
+
+  static AssistantStatus fromApiValue(String? raw) {
+    switch ((raw ?? '').trim().toUpperCase()) {
+      case 'ANSWERED':
+        return AssistantStatus.answered;
+      case 'CONFLICT_DETECTED':
+        return AssistantStatus.conflictDetected;
+      case 'OUT_OF_SCOPE':
+        return AssistantStatus.outOfScope;
+      case 'ELIGIBILITY_REDIRECT':
+        return AssistantStatus.eligibilityRedirect;
+      case 'PROMPT_INJECTION_BLOCKED':
+        return AssistantStatus.promptInjectionBlocked;
+      default:
+        return AssistantStatus.outOfScope;
+    }
+  }
 }
 
 class HeroBannerItem {
@@ -185,24 +202,6 @@ class HeroBannerItem {
   final String ctaLabel;
   final int targetTabIndex;
   final bool isCrimsonAccent;
-}
-
-class AnnouncementItem {
-  const AnnouncementItem({
-    required this.id,
-    required this.title,
-    required this.summary,
-    required this.dateLabel,
-    required this.referenceTag,
-    required this.isStudentCategory,
-  });
-
-  final String id;
-  final String title;
-  final String summary;
-  final String dateLabel;
-  final String referenceTag;
-  final bool isStudentCategory;
 }
 
 class ProcessStepItem {
@@ -444,28 +443,6 @@ class TranscriptAnalyzeResultModel {
   final int tokenExpiresInSeconds;
   final bool requiresStudentConfirmation;
   final List<String> lowConfidenceFields;
-  final List<String> warnings;
-}
-
-class TranscriptSampleProfile {
-  const TranscriptSampleProfile({
-    required this.id,
-    required this.label,
-    required this.subtitle,
-    required this.sourceFormat,
-    required this.fileName,
-    required this.fileSizeKb,
-    required this.snapshot,
-    required this.warnings,
-  });
-
-  final String id;
-  final String label;
-  final String subtitle;
-  final TranscriptSourceFormat sourceFormat;
-  final String fileName;
-  final int fileSizeKb;
-  final TranscriptSnapshotModel snapshot;
   final List<String> warnings;
 }
 
@@ -865,16 +842,69 @@ class DocumentTemplateOption {
 
 class CitationModel {
   const CitationModel({
+    this.sourceId = '',
     required this.sourceTitle,
     required this.articleNo,
+    this.sourceUrl = '',
     required this.priority,
     required this.sourceVersion,
   });
 
+  factory CitationModel.fromJson(Map<String, dynamic> json) {
+    return CitationModel(
+      sourceId: json['source_id'] as String? ?? '',
+      sourceTitle: json['source_title'] as String? ?? '',
+      articleNo: json['article_no'] as String? ?? '',
+      sourceUrl: json['source_url'] as String? ?? '',
+      priority: (json['priority'] as num?)?.toInt() ?? 3,
+      sourceVersion: json['source_version'] as String? ?? '',
+    );
+  }
+
+  final String sourceId;
   final String sourceTitle;
   final String articleNo;
+  final String sourceUrl;
   final int priority;
   final String sourceVersion;
+}
+
+class AssistantAskResponseModel {
+  const AssistantAskResponseModel({
+    required this.status,
+    required this.answer,
+    this.citations = const [],
+    this.conflictDetected = false,
+    this.redirectTarget,
+    this.piiMasked = false,
+    this.matchedQuestion,
+    this.matchScore,
+  });
+
+  factory AssistantAskResponseModel.fromJson(Map<String, dynamic> json) {
+    final citationsRaw = json['citations'] as List<dynamic>? ?? const [];
+    return AssistantAskResponseModel(
+      status: AssistantStatus.fromApiValue(json['status'] as String?),
+      answer: json['answer'] as String? ?? '',
+      citations: citationsRaw
+          .map((e) => CitationModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      conflictDetected: json['conflict_detected'] as bool? ?? false,
+      redirectTarget: json['redirect_target'] as String?,
+      piiMasked: json['pii_masked'] as bool? ?? false,
+      matchedQuestion: json['matched_question'] as String?,
+      matchScore: (json['match_score'] as num?)?.toDouble(),
+    );
+  }
+
+  final AssistantStatus status;
+  final String answer;
+  final List<CitationModel> citations;
+  final bool conflictDetected;
+  final String? redirectTarget;
+  final bool piiMasked;
+  final String? matchedQuestion;
+  final double? matchScore;
 }
 
 class AssistantMessageModel {
@@ -886,6 +916,10 @@ class AssistantMessageModel {
     this.citations = const [],
     this.conflictDetected = false,
     this.redirectToTranscript = false,
+    this.piiMasked = false,
+    this.redirectTarget,
+    this.isError = false,
+    this.failedQuestion,
   });
 
   final String id;
@@ -895,6 +929,83 @@ class AssistantMessageModel {
   final List<CitationModel> citations;
   final bool conflictDetected;
   final bool redirectToTranscript;
+  final bool piiMasked;
+  final String? redirectTarget;
+  final bool isError;
+  final String? failedQuestion;
+}
+
+class GlobalTogglesModel {
+  const GlobalTogglesModel({
+    required this.isg1ValidityAcademicYears,
+    required this.excludePublicHolidays,
+    required this.allowSaturdayWorkday,
+    required this.countHalfDayPublicHolidaysAsFullWorkday,
+  });
+
+  factory GlobalTogglesModel.fromJson(Map<String, dynamic> json) {
+    return GlobalTogglesModel(
+      isg1ValidityAcademicYears:
+          (json['isg1_validity_academic_years'] as num?)?.toInt() ?? 2,
+      excludePublicHolidays: json['exclude_public_holidays'] as bool? ?? true,
+      allowSaturdayWorkday: json['allow_saturday_workday'] as bool? ?? false,
+      countHalfDayPublicHolidaysAsFullWorkday:
+          json['count_half_day_public_holidays_as_full_workday'] as bool? ??
+              true,
+    );
+  }
+
+  final int isg1ValidityAcademicYears;
+  final bool excludePublicHolidays;
+  final bool allowSaturdayWorkday;
+  final bool countHalfDayPublicHolidaysAsFullWorkday;
+}
+
+class PeriodOverrideModel {
+  const PeriodOverrideModel({
+    required this.overrideId,
+    required this.profileScope,
+    required this.academicYearIndex,
+    required this.periodType,
+    required this.status,
+    this.maxCountInfo,
+    required this.reason,
+    required this.effectiveFrom,
+    this.effectiveUntil,
+    required this.sourceReference,
+  });
+
+  factory PeriodOverrideModel.fromJson(Map<String, dynamic> json) {
+    final rawType = (json['period_type'] as String? ?? 'SUM').trim().toUpperCase();
+    return PeriodOverrideModel(
+      overrideId: json['override_id'] as String? ?? '',
+      profileScope: json['profile_scope'] as String? ?? 'ALL',
+      academicYearIndex: (json['academic_year_index'] as num?)?.toInt() ?? 0,
+      periodType: rawType == 'SEM' ? PeriodType.sem : PeriodType.sum,
+      status: EligibilityStatus.fromApiValue(json['status'] as String?),
+      maxCountInfo: (json['max_count_info'] as num?)?.toInt(),
+      reason: json['reason'] as String? ?? '',
+      effectiveFrom: DateTime.parse(json['effective_from'] as String),
+      effectiveUntil: json['effective_until'] != null
+          ? DateTime.tryParse(json['effective_until'] as String)
+          : null,
+      sourceReference: json['source_reference'] as String? ?? '',
+    );
+  }
+
+  final String overrideId;
+  final String profileScope;
+  final int academicYearIndex;
+  final PeriodType periodType;
+  final EligibilityStatus status;
+  final int? maxCountInfo;
+  final String reason;
+  final DateTime effectiveFrom;
+  final DateTime? effectiveUntil;
+  final String sourceReference;
+
+  String get periodId =>
+      'Y${academicYearIndex}_${periodType == PeriodType.sem ? 'SEM' : 'SUM'}';
 }
 
 class RuleMatrixRowModel {
@@ -905,8 +1016,162 @@ class RuleMatrixRowModel {
     required this.periods,
   });
 
+  factory RuleMatrixRowModel.fromJson(Map<String, dynamic> json) {
+    final periodsRaw = json['periods'] as List<dynamic>? ?? const [];
+    return RuleMatrixRowModel(
+      profileId: json['profile_id'] as String? ?? '',
+      profileLabel: json['profile_label'] as String? ?? '',
+      overallStatus:
+          EligibilityStatus.fromApiValue(json['overall_status'] as String?),
+      periods: periodsRaw.map((item) {
+        final map = item as Map<String, dynamic>;
+        final periodId = map['period_id'] as String? ?? '';
+        final yearMatch = RegExp(r'Y(\d+)_').firstMatch(periodId);
+        final parsedYear = (map['academic_year_index'] as num?)?.toInt() ??
+            (yearMatch != null ? int.tryParse(yearMatch.group(1)!) ?? 0 : 0);
+        final rawType = (map['period_type'] as String?)?.trim().toUpperCase();
+        final parsedType = rawType == 'SEM'
+            ? PeriodType.sem
+            : rawType == 'SUM'
+                ? PeriodType.sum
+                : (periodId.toUpperCase().endsWith('_SEM')
+                    ? PeriodType.sem
+                    : PeriodType.sum);
+        return PeriodEvaluationModel(
+          periodId: periodId,
+          academicYearIndex: parsedYear,
+          periodType: parsedType,
+          status: EligibilityStatus.fromApiValue(map['status'] as String?),
+          maxCountInfo: (map['max_count_info'] as num?)?.toInt() ?? 0,
+          reason: map['reason'] as String? ?? '',
+          overriddenBy: map['overridden_by'] as String?,
+        );
+      }).toList(),
+    );
+  }
+
   final String profileId;
   final String profileLabel;
   final EligibilityStatus overallStatus;
   final List<PeriodEvaluationModel> periods;
+}
+
+class ActiveRuleSetModel {
+  const ActiveRuleSetModel({
+    required this.id,
+    required this.versionTag,
+    required this.academicYear,
+    required this.status,
+    required this.effectiveFrom,
+    this.effectiveUntil,
+    required this.globalToggles,
+    this.periodOverrides = const [],
+    this.standardMatrix = const [],
+  });
+
+  factory ActiveRuleSetModel.fromJson(Map<String, dynamic> json) {
+    final config =
+        (json['config_json'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
+    final togglesJson =
+        (config['global_toggles'] as Map<String, dynamic>?) ??
+            const <String, dynamic>{};
+    final overridesRaw = config['period_overrides'] as List<dynamic>? ?? const [];
+    final matrixRaw = json['standard_matrix'] as List<dynamic>? ?? const [];
+
+    return ActiveRuleSetModel(
+      id: json['id'] as String? ?? '',
+      versionTag: json['version_tag'] as String? ?? '',
+      academicYear: json['academic_year'] as String? ?? '',
+      status: json['status'] as String? ?? '',
+      effectiveFrom: DateTime.parse(json['effective_from'] as String),
+      effectiveUntil: json['effective_until'] != null
+          ? DateTime.tryParse(json['effective_until'] as String)
+          : null,
+      globalToggles: GlobalTogglesModel.fromJson(togglesJson),
+      periodOverrides: overridesRaw
+          .map((e) => PeriodOverrideModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      standardMatrix: matrixRaw
+          .map((e) => RuleMatrixRowModel.fromJson(e as Map<String, dynamic>))
+          .toList(),
+    );
+  }
+
+  final String id;
+  final String versionTag;
+  final String academicYear;
+  final String status;
+  final DateTime effectiveFrom;
+  final DateTime? effectiveUntil;
+  final GlobalTogglesModel globalToggles;
+  final List<PeriodOverrideModel> periodOverrides;
+  final List<RuleMatrixRowModel> standardMatrix;
+}
+
+/// Sekme geçişleri arasında yalnızca bellekte (RAM) saklanan belge form taslağı.
+class DocumentFormDraft {
+  int sectionIndex = 0;
+  String selectedTemplateKey = 'erciyes_mandatory_internship_form';
+  int outputFormatIndex = 0;
+
+  String studentName = '';
+  String studentNo = '';
+  String academicYear = '';
+  String phone = '';
+  String email = '';
+  String studentAddress = '';
+
+  String companyName = '';
+  String companyActivityArea = '';
+  String companyPhone = '';
+  String companyEmail = '';
+  String companyAddress = '';
+
+  String supervisorName = '';
+  String supervisorTitle = '';
+  String supervisorPhone = '';
+  String supervisorEmail = '';
+
+  String prevInternship1Company = '';
+  String prevInternship1Days = '';
+  String prevInternship2Company = '';
+  String prevInternship2Days = '';
+
+  bool hasPreviousInternship = false;
+  bool docsCompleted = false;
+  bool companyAgreement = false;
+  bool engineerPresent = false;
+  bool rejectedResubmission = false;
+  bool sameCompanyApproval = false;
+
+  void reset() {
+    sectionIndex = 0;
+    selectedTemplateKey = 'erciyes_mandatory_internship_form';
+    outputFormatIndex = 0;
+    studentName = '';
+    studentNo = '';
+    academicYear = '';
+    phone = '';
+    email = '';
+    studentAddress = '';
+    companyName = '';
+    companyActivityArea = '';
+    companyPhone = '';
+    companyEmail = '';
+    companyAddress = '';
+    supervisorName = '';
+    supervisorTitle = '';
+    supervisorPhone = '';
+    supervisorEmail = '';
+    prevInternship1Company = '';
+    prevInternship1Days = '';
+    prevInternship2Company = '';
+    prevInternship2Days = '';
+    hasPreviousInternship = false;
+    docsCompleted = false;
+    companyAgreement = false;
+    engineerPresent = false;
+    rejectedResubmission = false;
+    sameCompanyApproval = false;
+  }
 }

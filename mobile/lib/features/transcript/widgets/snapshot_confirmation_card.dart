@@ -43,13 +43,85 @@ class SnapshotConfirmationCard extends StatelessWidget {
   final bool isEvaluating;
   final String? errorMessage;
 
+  static const List<String> _standardGrades = [
+    'AA',
+    'BA',
+    'BB',
+    'CB',
+    'CC',
+    'G',
+    'DC',
+    'DD',
+    'FD',
+    'FF',
+    'DZ',
+    'GR',
+    'MU',
+    'ET',
+    'DEVAM',
+    'YOK',
+  ];
+
   bool get _hasManualChanges =>
       parsed.currentClassYear != confirmed.currentClassYear ||
       parsed.isg1.detected != confirmed.isg1.detected ||
-      parsed.isg1.grade != confirmed.isg1.grade ||
+      _normalizeGrade(parsed.isg1.grade) !=
+          _normalizeGrade(confirmed.isg1.grade) ||
       parsed.isg2.detected != confirmed.isg2.detected ||
-      parsed.isg2.grade != confirmed.isg2.grade ||
+      _normalizeGrade(parsed.isg2.grade) !=
+          _normalizeGrade(confirmed.isg2.grade) ||
       parsed.onlyInternshipRemaining != confirmed.onlyInternshipRemaining;
+
+  bool get _hasMissingDetectedGrade {
+    final isg1Missing = confirmed.isg1.detected &&
+        (confirmed.isg1.grade == null || confirmed.isg1.grade!.trim().isEmpty);
+    final isg2Missing = confirmed.isg2.detected &&
+        (confirmed.isg2.grade == null || confirmed.isg2.grade!.trim().isEmpty);
+    return isg1Missing || isg2Missing;
+  }
+
+  static String? _normalizeGrade(String? grade) {
+    final trimmed = grade?.trim().toUpperCase();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return trimmed;
+  }
+
+  static String _turkishFieldLabel(String rawKey) {
+    switch (rawKey.trim()) {
+      case 'current_class_year':
+        return 'Sınıf düzeyi';
+      case 'class_year_confidence':
+        return 'Sınıf düzeyi güveni';
+      case 'isg1':
+        return 'İSG-1 dersi';
+      case 'isg1.grade':
+        return 'İSG-1 notu';
+      case 'isg1.term_label':
+        return 'İSG-1 dönemi';
+      case 'isg1.passed_term':
+        return 'İSG-1 yarıyılı';
+      case 'isg1.passed_academic_year_index':
+        return 'İSG-1 sınıf yılı';
+      case 'isg1.course_code':
+        return 'İSG-1 ders kodu';
+      case 'isg2':
+        return 'İSG-2 dersi';
+      case 'isg2.grade':
+        return 'İSG-2 notu';
+      case 'isg2.term_label':
+        return 'İSG-2 dönemi';
+      case 'isg2.passed_term':
+        return 'İSG-2 yarıyılı';
+      case 'isg2.passed_academic_year_index':
+        return 'İSG-2 sınıf yılı';
+      case 'isg2.course_code':
+        return 'İSG-2 ders kodu';
+      case 'only_internship_remaining':
+        return 'Yalnızca stajı kalan durumu';
+      default:
+        return rawKey;
+    }
+  }
 
   String _formatLabel(TranscriptSourceFormat format) {
     switch (format) {
@@ -64,10 +136,15 @@ class SnapshotConfirmationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final mappedLowConfidence =
+        lowConfidenceFields.map(_turkishFieldLabel).toList();
+    final canEvaluate =
+        studentConfirmed && !isEvaluating && !_hasMissingDetectedGrade;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (lowConfidenceFields.isNotEmpty) ...[
+        if (mappedLowConfidence.isNotEmpty) ...[
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -85,7 +162,7 @@ class SnapshotConfirmationCard extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Düşük güvenli alanlar tespit edildi (${lowConfidenceFields.join(', ')}). Onaylamadan önce lütfen değerleri dikkatle kontrol edin.',
+                    'Düşük güvenli alanlar tespit edildi (${mappedLowConfidence.join(', ')}). Onaylamadan önce lütfen değerleri dikkatle kontrol edin.',
                     style: const TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w500,
@@ -166,8 +243,6 @@ class SnapshotConfirmationCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 14),
-
-              // Sınıf seçici
               _FieldHeader(
                 title: 'Mevcut Sınıf Düzeyi',
                 badge: StatusBadge.confidence(confirmed.classYearConfidence),
@@ -193,11 +268,11 @@ class SnapshotConfirmationCard extends StatelessWidget {
               const SizedBox(height: 16),
               const Divider(height: 1),
               const SizedBox(height: 14),
-
-              // İSG-1 Kartı
               _CourseEditorBlock(
                 label: 'İSG-1 (YZ 108 · İş Sağlığı ve Güvenliği I)',
-                course: confirmed.isg1,
+                parsedCourse: parsed.isg1,
+                confirmedCourse: confirmed.isg1,
+                standardGrades: _standardGrades,
                 onGradeSelected: (grade) {
                   final detected = grade != 'YOK';
                   onUpdateSnapshot(
@@ -218,11 +293,11 @@ class SnapshotConfirmationCard extends StatelessWidget {
                 },
               ),
               const SizedBox(height: 14),
-
-              // İSG-2 Kartı
               _CourseEditorBlock(
                 label: 'İSG-2 (YZ 310 · İş Sağlığı ve Güvenliği II)',
-                course: confirmed.isg2,
+                parsedCourse: parsed.isg2,
+                confirmedCourse: confirmed.isg2,
+                standardGrades: _standardGrades,
                 onGradeSelected: (grade) {
                   final detected = grade != 'YOK';
                   onUpdateSnapshot(
@@ -242,16 +317,14 @@ class SnapshotConfirmationCard extends StatelessWidget {
                   );
                 },
               ),
-
               const SizedBox(height: 14),
               const Divider(height: 1),
               const SizedBox(height: 8),
-
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 activeTrackColor: ErciyesColors.navyDeep,
                 title: Text(
-                  'Yalnızca stajı kalan öğrenci (Karar 2026/07)',
+                  'Yalnızca stajı kalan öğrenci',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 subtitle: Text(
@@ -271,7 +344,7 @@ class SnapshotConfirmationCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 subtitle: Text(
-                  'Simülasyon amaçlıdır; koşullu sonuçla otomatik belge üretilmez.',
+                  'Bilgilendirme amaçlıdır; koşullu sonuçla otomatik belge üretilmez.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 value: assumeInProgressPassed,
@@ -299,11 +372,45 @@ class SnapshotConfirmationCard extends StatelessWidget {
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'Sunucu Diff Uyarısı (student_declared): Ayrıştırılan veride değişiklik yaptınız. Uygunluk hesaplanır ancak otomatik belge üretimi komisyon incelemesine kapanır.',
+                    'Elle değiştirilen bilgiyle otomatik belge üretilemez.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: ErciyesColors.reviewFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_hasMissingDetectedGrade) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: ErciyesColors.notEligibleBg,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: ErciyesColors.notEligibleFg.withAlpha(70),
+              ),
+            ),
+            child: const Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.error_outline_rounded,
+                  size: 18,
+                  color: ErciyesColors.notEligibleFg,
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Notu okunamayan ders bulunuyor. Devam etmek için lütfen not seçimi yapın.',
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w500,
-                      color: ErciyesColors.reviewFg,
+                      color: ErciyesColors.notEligibleFg,
                     ),
                   ),
                 ),
@@ -359,7 +466,7 @@ class SnapshotConfirmationCard extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 subtitle: Text(
-                  'HMAC belge yetkilendirme jetonu için onay gereklidir.',
+                  'Otomatik belge üretimi için onay gereklidir.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -368,8 +475,7 @@ class SnapshotConfirmationCard extends StatelessWidget {
                 label: 'Uygunluğu Değerlendir',
                 icon: Icons.verified_outlined,
                 isLoading: isEvaluating,
-                onPressed:
-                    studentConfirmed && !isEvaluating ? onEvaluate : null,
+                onPressed: canEvaluate ? onEvaluate : null,
               ),
             ],
           ),
@@ -420,7 +526,7 @@ class _ChoiceChipPill extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
           color: selected ? ErciyesColors.navyDeep : ErciyesColors.surfaceSoft,
           borderRadius: BorderRadius.circular(10),
@@ -431,7 +537,7 @@ class _ChoiceChipPill extends StatelessWidget {
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: selected ? ErciyesColors.surface : ErciyesColors.inkPrimary,
           ),
@@ -444,26 +550,73 @@ class _ChoiceChipPill extends StatelessWidget {
 class _CourseEditorBlock extends StatelessWidget {
   const _CourseEditorBlock({
     required this.label,
-    required this.course,
+    required this.parsedCourse,
+    required this.confirmedCourse,
+    required this.standardGrades,
     required this.onGradeSelected,
   });
 
   final String label;
-  final CourseSnapshotModel course;
+  final CourseSnapshotModel parsedCourse;
+  final CourseSnapshotModel confirmedCourse;
+  final List<String> standardGrades;
   final ValueChanged<String> onGradeSelected;
+
+  String _gradeLabel(String code) {
+    switch (code) {
+      case 'DEVAM':
+        return 'Devam ediyor';
+      case 'YOK':
+        return 'Alınmadı';
+      default:
+        return code;
+    }
+  }
+
+  String _parsedReadSummary() {
+    if (!parsedCourse.detected) {
+      return 'Alınmadı';
+    }
+    final rawGrade = parsedCourse.grade?.trim().toUpperCase();
+    if (rawGrade == null || rawGrade.isEmpty) {
+      return 'Not okunamadı';
+    }
+    return _gradeLabel(rawGrade);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final currentGrade =
-        course.detected ? (course.grade ?? 'CC').toUpperCase() : 'YOK';
-    const grades = ['AA', 'BA', 'CC', 'MU', 'FF', 'YOK'];
+    final parsedGrade = parsedCourse.detected
+        ? parsedCourse.grade?.trim().toUpperCase()
+        : null;
+    final currentGrade = confirmedCourse.detected
+        ? confirmedCourse.grade?.trim().toUpperCase()
+        : 'YOK';
+    final missingGrade = confirmedCourse.detected &&
+        (currentGrade == null || currentGrade.isEmpty);
+
+    final grades = <String>[...standardGrades];
+    if (parsedGrade != null &&
+        parsedGrade.isNotEmpty &&
+        !grades.contains(parsedGrade)) {
+      grades.insert(grades.length - 1, parsedGrade);
+    }
+    if (currentGrade != null &&
+        currentGrade.isNotEmpty &&
+        !grades.contains(currentGrade)) {
+      grades.insert(grades.length - 1, currentGrade);
+    }
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: ErciyesColors.surfaceSoft,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: ErciyesColors.border),
+        border: Border.all(
+          color: missingGrade
+              ? ErciyesColors.notEligibleFg.withAlpha(110)
+              : ErciyesColors.border,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -476,20 +629,40 @@ class _CourseEditorBlock extends StatelessWidget {
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
               ),
-              StatusBadge.confidence(course.confidence),
+              StatusBadge.confidence(confirmedCourse.confidence),
             ],
           ),
-          if (course.termLabel != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Transkriptte okunan not: ${_parsedReadSummary()}',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: ErciyesColors.crestBlue,
+            ),
+          ),
+          if (missingGrade) ...[
+            const SizedBox(height: 4),
+            const Text(
+              'Not okunamadı — lütfen aşağıdaki seçeneklerden notunuzu seçin.',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: ErciyesColors.notEligibleFg,
+              ),
+            ),
+          ],
+          if (confirmedCourse.termLabel != null) ...[
             const SizedBox(height: 4),
             Text(
-              'Tespit edilen dönem: ${course.termLabel}',
+              'Tespit edilen dönem: ${confirmedCourse.termLabel}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
-          if (course.retakeNote != null) ...[
+          if (confirmedCourse.retakeNote != null) ...[
             const SizedBox(height: 4),
             Text(
-              course.retakeNote!,
+              confirmedCourse.retakeNote!,
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -504,7 +677,7 @@ class _CourseEditorBlock extends StatelessWidget {
             children: [
               for (final g in grades)
                 _ChoiceChipPill(
-                  label: g == 'YOK' ? 'Alınmadı' : g,
+                  label: _gradeLabel(g),
                   selected: currentGrade == g,
                   onTap: () {
                     HapticFeedback.selectionClick();

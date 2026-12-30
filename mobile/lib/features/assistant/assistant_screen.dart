@@ -5,8 +5,8 @@ import 'package:staj_yardimcisi/core/widgets/smooth_tab_bar.dart';
 import 'package:staj_yardimcisi/features/assistant/widgets/assistant_chat_view.dart';
 import 'package:staj_yardimcisi/features/assistant/widgets/rules_matrix_view.dart';
 
-/// Staj Mevzuatı RAG Asistanı ve v3.1.0 Kural Matrisi ekranı.
-class AssistantScreen extends StatelessWidget {
+/// Staj Mevzuatı Asistanı ve canlı Kural Matrisi ekranı.
+class AssistantScreen extends StatefulWidget {
   const AssistantScreen({
     super.key,
     required this.controller,
@@ -15,16 +15,61 @@ class AssistantScreen extends StatelessWidget {
   final InternshipFlowController controller;
 
   @override
+  State<AssistantScreen> createState() => _AssistantScreenState();
+}
+
+class _AssistantScreenState extends State<AssistantScreen> {
+  final ScrollController _scrollCtrl = ScrollController();
+  int _lastMessageCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastMessageCount = widget.controller.assistantMessages.length;
+    widget.controller.addListener(_handleMessagesChanged);
+  }
+
+  void _handleMessagesChanged() {
+    final currentCount = widget.controller.assistantMessages.length;
+    if (currentCount != _lastMessageCount &&
+        widget.controller.assistantSegmentIndex == 0) {
+      _lastMessageCount = currentCount;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollCtrl.hasClients) return;
+        _scrollCtrl.animateTo(
+          _scrollCtrl.position.maxScrollExtent,
+          duration: ErciyesMotion.normal,
+          curve: ErciyesMotion.standard,
+        );
+      });
+    } else {
+      _lastMessageCount = currentCount;
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_handleMessagesChanged);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final segment = controller.assistantSegmentIndex;
+    final c = widget.controller;
+    final segment = c.assistantSegmentIndex;
+    final versionTag = c.activeRuleVersionTag;
+    final matrixLabel =
+        versionTag != null ? 'Kural Matrisi ($versionTag)' : 'Kural Matrisi';
 
     return ListView(
+      controller: _scrollCtrl,
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 114),
       children: [
         SmoothSegmentedControl(
-          options: const ['Staj Asistanı (RAG)', 'Kural Matrisi (v3.1)'],
+          options: ['Staj Asistanı', matrixLabel],
           selectedIndex: segment,
-          onChanged: controller.setAssistantSegmentIndex,
+          onChanged: c.setAssistantSegmentIndex,
         ),
         const SizedBox(height: 14),
         AnimatedSwitcher(
@@ -45,12 +90,13 @@ class AssistantScreen extends StatelessWidget {
               ? KeyedSubtree(
                   key: const ValueKey('assistant-chat'),
                   child: AssistantChatView(
-                    onGoToTranscript: () => controller.setTabIndex(0),
+                    controller: c,
+                    onGoToTranscript: () => c.setTabIndex(0),
                   ),
                 )
-              : const KeyedSubtree(
-                  key: ValueKey('rules-matrix'),
-                  child: RulesMatrixView(),
+              : KeyedSubtree(
+                  key: const ValueKey('rules-matrix'),
+                  child: RulesMatrixView(controller: c),
                 ),
         ),
       ],

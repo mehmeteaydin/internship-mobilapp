@@ -51,3 +51,6 @@ key.properties
 
 # Widget Preview related
 .widget_preview/
+
+# Track mobile pubspec.lock despite root *.lock ignore
+!pubspec.lock

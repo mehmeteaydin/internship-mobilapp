@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
@@ -67,18 +67,35 @@ class PublicApiService {
     this.timeout = const Duration(seconds: 10),
     this.analyzeTimeout = const Duration(seconds: 35),
     this.generateTimeout = const Duration(seconds: 60),
+    this.askTimeout = const Duration(seconds: 30),
   })  : _client = client ?? http.Client(),
         _ownsClient = client == null,
         baseUrl = _normalizeBaseUrl(baseUrl ?? defaultBaseUrl);
 
   static const String _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
 
-  static String get defaultBaseUrl {
-    final trimmed = _configuredBaseUrl.trim();
+  @visibleForTesting
+  static String resolveBaseUrl({
+    required String configuredBaseUrl,
+    required bool isReleaseMode,
+  }) {
+    final trimmed = configuredBaseUrl.trim();
     if (trimmed.isNotEmpty) {
       return trimmed;
     }
+    if (isReleaseMode) {
+      throw StateError(
+        'Release derlemesinde --dart-define=API_BASE_URL zorunludur.',
+      );
+    }
     return resolveDefaultApiBaseUrl();
+  }
+
+  static String get defaultBaseUrl {
+    return resolveBaseUrl(
+      configuredBaseUrl: _configuredBaseUrl,
+      isReleaseMode: kReleaseMode,
+    );
   }
 
   final http.Client _client;
@@ -87,6 +104,7 @@ class PublicApiService {
   final Duration timeout;
   final Duration analyzeTimeout;
   final Duration generateTimeout;
+  final Duration askTimeout;
 
   static String _normalizeBaseUrl(String raw) {
     final trimmed = raw.trim();
@@ -305,6 +323,41 @@ class PublicApiService {
     final decoded =
         jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     return DateCalculationResultModel.fromJson(decoded);
+  }
+
+  Future<AssistantAskResponseModel> askAssistant(String question) async {
+    final trimmed = question.trim();
+    if (trimmed.length < 2 || trimmed.length > 1500) {
+      throw const PublicApiException(
+        statusCode: 422,
+        code: 'INVALID_QUESTION_LENGTH',
+        message: 'Sorunuz 2 ile 1500 karakter arasında olmalıdır.',
+      );
+    }
+
+    final response = await _client
+        .post(
+          _buildUri('/api/v1/assistant/ask'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode(<String, dynamic>{'question': trimmed}),
+        )
+        .timeout(askTimeout);
+    _ensureSuccess(response);
+
+    final decoded =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return AssistantAskResponseModel.fromJson(decoded);
+  }
+
+  Future<ActiveRuleSetModel> fetchActiveRules() async {
+    final response = await _client
+        .get(_buildUri('/api/v1/rules/active'))
+        .timeout(timeout);
+    _ensureSuccess(response);
+
+    final decoded =
+        jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    return ActiveRuleSetModel.fromJson(decoded);
   }
 
   void _ensureSuccess(http.Response response) {

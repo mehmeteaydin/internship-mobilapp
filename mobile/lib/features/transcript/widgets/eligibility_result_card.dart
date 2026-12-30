@@ -5,35 +5,45 @@ import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/status_badge.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
-/// Deterministik uygunluk değerlendirmesi ve HMAC belge yetkilendirme sonuç kartı.
+/// Deterministik uygunluk değerlendirmesi ve belge yetkilendirme sonuç kartı.
 class EligibilityResultCard extends StatelessWidget {
   const EligibilityResultCard({
     super.key,
     required this.result,
+    required this.isAuthorized,
+    required this.isExpired,
     required this.onGoToCalendar,
     required this.onGoToDocuments,
     required this.onReEvaluate,
+    required this.onReEvaluateExpired,
+    this.remainingDuration,
   });
 
   final EligibilityResultModel result;
+  final bool isAuthorized;
+  final bool isExpired;
+  final Duration? remainingDuration;
   final VoidCallback onGoToCalendar;
   final VoidCallback onGoToDocuments;
   final VoidCallback onReEvaluate;
+  final VoidCallback onReEvaluateExpired;
 
-  bool get _canGenerateDocument {
-    final token = result.documentAuthorizationToken;
-    return result.documentAuthorized &&
-        result.overallStatus == EligibilityStatus.eligible &&
-        !result.studentDeclared &&
-        token != null &&
-        token.trim().isNotEmpty;
+  String _formatRemaining(Duration duration) {
+    final totalSeconds = duration.inSeconds.clamp(0, 86400);
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    if (minutes > 0) {
+      return '$minutes dk ${seconds.toString().padLeft(2, '0')} sn';
+    }
+    return '$seconds sn';
   }
 
   @override
   Widget build(BuildContext context) {
-    final expirySeconds = result.documentTokenExpiresInSeconds;
-    final expiryMinutes =
-        expirySeconds != null ? (expirySeconds / 60).round() : 10;
+    final remaining = remainingDuration;
+    final remainingText = remaining != null
+        ? 'Yetki kalan süresi: ${_formatRemaining(remaining)}. Belge Üretici ekranına geçebilirsiniz.'
+        : 'Belge Üretici ekranına geçebilirsiniz.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -46,10 +56,11 @@ class EligibilityResultCard extends StatelessWidget {
                 children: [
                   StatusBadge.eligibility(result.overallStatus),
                   const Spacer(),
-                  Text(
-                    'Kural ${result.ruleVersion}',
-                    style: Theme.of(context).textTheme.labelMedium,
-                  ),
+                  if (result.ruleVersion.trim().isNotEmpty)
+                    Text(
+                      'Kural ${result.ruleVersion}',
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
                 ],
               ),
               const SizedBox(height: 12),
@@ -75,54 +86,83 @@ class EligibilityResultCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: _canGenerateDocument
+                  color: isAuthorized
                       ? ErciyesColors.eligibleBg
-                      : ErciyesColors.surfaceSoft,
+                      : (isExpired
+                          ? ErciyesColors.reviewBg
+                          : ErciyesColors.surfaceSoft),
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
-                    color: _canGenerateDocument
+                    color: isAuthorized
                         ? ErciyesColors.eligibleFg.withAlpha(65)
-                        : ErciyesColors.border,
+                        : (isExpired
+                            ? ErciyesColors.reviewFg.withAlpha(70)
+                            : ErciyesColors.border),
                   ),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      _canGenerateDocument
-                          ? Icons.verified_user_rounded
-                          : Icons.lock_outline_rounded,
-                      color: _canGenerateDocument
-                          ? ErciyesColors.eligibleFg
-                          : ErciyesColors.inkMuted,
+                    Row(
+                      children: [
+                        Icon(
+                          isAuthorized
+                              ? Icons.verified_user_rounded
+                              : (isExpired
+                                  ? Icons.timer_off_outlined
+                                  : Icons.lock_outline_rounded),
+                          color: isAuthorized
+                              ? ErciyesColors.eligibleFg
+                              : (isExpired
+                                  ? ErciyesColors.reviewFg
+                                  : ErciyesColors.inkMuted),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                isAuthorized
+                                    ? 'Belge Üretimi Yetkilendirildi'
+                                    : (isExpired
+                                        ? 'Belge Üretim Yetkisinin Süresi Doldu'
+                                        : 'Otomatik Belge Üretimi Kapalı'),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: isAuthorized
+                                      ? ErciyesColors.eligibleFg
+                                      : (isExpired
+                                          ? ErciyesColors.reviewFg
+                                          : ErciyesColors.inkPrimary),
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                isAuthorized
+                                    ? remainingText
+                                    : (isExpired
+                                        ? 'Belge üretebilmek için uygunluk değerlendirmenizi yenileyin.'
+                                        : (result.commissionGuidance ??
+                                            'Yalnızca doğrulanmış uygun dönemler için otomatik belge üretilebilir. Koşullu, inceleme gerektiren veya elle değiştirilen sonuçlar için Bölüm Staj Komisyonuna başvurun.')),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _canGenerateDocument
-                                ? 'Belge Üretimi Yetkilendirildi (HS256 HMAC)'
-                                : 'Otomatik Belge Üretimi Kapalı',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: _canGenerateDocument
-                                  ? ErciyesColors.eligibleFg
-                                  : ErciyesColors.inkPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            _canGenerateDocument
-                                ? '$expiryMinutes dakikalık (${expirySeconds ?? 600} sn) yetkilendirme jetonu RAM üzerinde aktif. Belge Üretici ekranına geçebilirsiniz.'
-                                : (result.commissionGuidance ??
-                                    'Yalnızca doğrulanmış ELIGIBLE dönemler için belge jetonu verilir. Koşullu, inceleme gerektiren veya beyana dayalı sonuçlar için Bölüm Staj Komisyonuna başvurun.'),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ],
+                    if (isExpired) ...[
+                      const SizedBox(height: 10),
+                      ErciyesButton(
+                        label: 'Yeniden Değerlendir',
+                        icon: Icons.refresh_rounded,
+                        variant: ErciyesButtonVariant.secondary,
+                        compact: true,
+                        onPressed: onReEvaluateExpired,
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -229,7 +269,7 @@ class EligibilityResultCard extends StatelessWidget {
               child: ErciyesButton(
                 label: 'Belge Oluştur',
                 icon: Icons.description_outlined,
-                onPressed: _canGenerateDocument ? onGoToDocuments : null,
+                onPressed: isAuthorized ? onGoToDocuments : null,
               ),
             ),
           ],

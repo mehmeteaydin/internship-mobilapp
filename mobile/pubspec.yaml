@@ -10,13 +10,17 @@ dependencies:
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
-  file_picker: ^8.1.4
+  file_picker: ^10.1.2
   http: ^1.2.2
+  open_filex: ^4.6.0
   path_provider: ^2.1.5
   share_plus: ^10.1.4
+  url_launcher: ^6.3.1
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^4.0.0
 

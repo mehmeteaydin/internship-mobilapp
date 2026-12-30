@@ -5,25 +5,131 @@ import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/status_badge.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
-/// Hesaplanan kapsayıcı bitiş tarihi, tatil dökümü ve belge aktarım kartı.
+/// Sunucudan hesaplanan kapsayıcı bitiş tarihi, tatil dökümü ve belge aktarım kartı.
 class CalculationResultCard extends StatelessWidget {
   const CalculationResultCard({
     super.key,
     required this.result,
     required this.onUseInDocument,
+    this.isLoading = false,
+    this.errorMessage,
+    this.onRetry,
   });
 
-  final DateCalculationResultModel result;
-  final VoidCallback onUseInDocument;
+  final DateCalculationResultModel? result;
+  final VoidCallback? onUseInDocument;
+  final bool isLoading;
+  final String? errorMessage;
+  final VoidCallback? onRetry;
 
   String _formatDate(DateTime d) =>
       '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 
   @override
   Widget build(BuildContext context) {
+    if (isLoading) {
+      return SectionCard(
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: ErciyesColors.crestBlue,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Staj tarihleri sunucudan hesaplanıyor...',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (errorMessage != null && errorMessage!.isNotEmpty) {
+      return SectionCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  Icons.cloud_off_rounded,
+                  color: ErciyesColors.notEligibleFg,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    errorMessage!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: ErciyesColors.notEligibleFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              ErciyesButton(
+                label: 'Tekrar Dene',
+                icon: Icons.refresh_rounded,
+                variant: ErciyesButtonVariant.outline,
+                compact: true,
+                onPressed: onRetry,
+              ),
+            ],
+            const SizedBox(height: 10),
+            const ErciyesButton(
+              label: 'Bu Tarihlerle Belge Oluştur',
+              icon: Icons.description_outlined,
+              onPressed: null,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final calc = result;
+    if (calc == null) {
+      return SectionCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Tarih hesaplama sonucu henüz alınmadı.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            if (onRetry != null) ...[
+              const SizedBox(height: 12),
+              ErciyesButton(
+                label: 'Tarihi Hesapla',
+                icon: Icons.calculate_outlined,
+                compact: true,
+                onPressed: onRetry,
+              ),
+            ],
+            const SizedBox(height: 10),
+            const ErciyesButton(
+              label: 'Bu Tarihlerle Belge Oluştur',
+              icon: Icons.description_outlined,
+              onPressed: null,
+            ),
+          ],
+        ),
+      );
+    }
+
     final allImpacts = [
-      ...result.excludedHolidays,
-      ...result.halfDayHolidays,
+      ...calc.excludedHolidays,
+      ...calc.halfDayHolidays,
     ];
 
     return Column(
@@ -41,13 +147,13 @@ class CalculationResultCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   StatusBadge(
-                    label: result.outsideOfficialWindow
+                    label: calc.outsideOfficialWindow
                         ? 'Pencere Dışı'
                         : 'Dönem İçi',
-                    foreground: result.outsideOfficialWindow
+                    foreground: calc.outsideOfficialWindow
                         ? ErciyesColors.notEligibleFg
                         : ErciyesColors.eligibleFg,
-                    background: result.outsideOfficialWindow
+                    background: calc.outsideOfficialWindow
                         ? ErciyesColors.notEligibleBg
                         : ErciyesColors.eligibleBg,
                     compact: true,
@@ -60,7 +166,7 @@ class CalculationResultCard extends StatelessWidget {
                   Expanded(
                     child: _DateStatTile(
                       label: 'Efektif Başlangıç',
-                      value: _formatDate(result.effectiveStartDate),
+                      value: _formatDate(calc.effectiveStartDate),
                       icon: Icons.play_arrow_rounded,
                     ),
                   ),
@@ -68,7 +174,7 @@ class CalculationResultCard extends StatelessWidget {
                   Expanded(
                     child: _DateStatTile(
                       label: 'Kapsayıcı Bitiş',
-                      value: _formatDate(result.endDate),
+                      value: _formatDate(calc.endDate),
                       icon: Icons.flag_rounded,
                     ),
                   ),
@@ -80,7 +186,7 @@ class CalculationResultCard extends StatelessWidget {
                   Expanded(
                     child: _DateStatTile(
                       label: 'Sayılan İş Günü',
-                      value: '${result.countedWorkDays} gün',
+                      value: '${calc.countedWorkDays} gün',
                       icon: Icons.work_history_outlined,
                     ),
                   ),
@@ -88,15 +194,15 @@ class CalculationResultCard extends StatelessWidget {
                   Expanded(
                     child: _DateStatTile(
                       label: 'Toplam Takvim Aralığı',
-                      value: '${result.calendarDaysSpan} gün',
+                      value: '${calc.calendarDaysSpan} gün',
                       icon: Icons.date_range_rounded,
                     ),
                   ),
                 ],
               ),
-              if (result.warnings.isNotEmpty) ...[
+              if (calc.warnings.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                for (final w in result.warnings)
+                for (final w in calc.warnings)
                   Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     padding: const EdgeInsets.all(11),

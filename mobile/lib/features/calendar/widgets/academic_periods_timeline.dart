@@ -86,7 +86,7 @@ class AcademicPeriodsTimeline extends StatelessWidget {
         const SizedBox(height: 12),
         SmoothExpandableCard(
           title: 'Resmî Tatil ve Takvim Günleri (${holidays.length})',
-          subtitle: '2429 Sayılı Kanun ve Komisyon Kararı 2026/03',
+          subtitle: '2429 Sayılı Kanun ve resmî staj takvimi',
           icon: Icons.calendar_today_outlined,
           child: holidays.isEmpty
               ? Text(

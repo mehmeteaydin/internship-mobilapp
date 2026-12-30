@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
+import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/smooth_tab_bar.dart';
+import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 import 'package:staj_yardimcisi/features/documents/widgets/authorization_status_banner.dart';
 import 'package:staj_yardimcisi/features/documents/widgets/document_form_sections.dart';
 import 'package:staj_yardimcisi/features/documents/widgets/document_preview_sheet.dart';
@@ -24,11 +26,9 @@ class DocumentsScreen extends StatefulWidget {
 
 class _DocumentsScreenState extends State<DocumentsScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  int _sectionIndex = 0; // 0: Form Üret, 1: Resmî Katalog
-  String _selectedTemplateKey = 'erciyes_mandatory_internship_form';
-  int _outputFormatIndex = 0; // 0: pdf, 1: docx
   bool _isGenerating = false;
   String? _downloadingTemplateId;
+  TemplateDownloadOutcome? _lastDownloadedOutcome;
 
   late final TextEditingController _studentNameCtrl;
   late final TextEditingController _studentNoCtrl;
@@ -53,42 +53,97 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   late final TextEditingController _prevInternship2CompanyCtrl;
   late final TextEditingController _prevInternship2DaysCtrl;
 
-  bool _hasPreviousInternship = false;
-  bool _docsCompleted = true;
-  bool _companyAgreement = true;
-  bool _engineerPresent = true;
-  bool _rejectedResubmission = false;
-  bool _sameCompanyApproval = false;
+  DocumentFormDraft get _draft => widget.controller.documentFormDraft;
 
   @override
   void initState() {
     super.initState();
-    _studentNameCtrl = TextEditingController();
-    _studentNoCtrl = TextEditingController();
-    _academicYearCtrl = TextEditingController(text: '2026-2027');
-    _phoneCtrl = TextEditingController();
-    _emailCtrl = TextEditingController();
-    _studentAddressCtrl = TextEditingController();
+    final d = _draft;
+    _studentNameCtrl = TextEditingController(text: d.studentName);
+    _studentNoCtrl = TextEditingController(text: d.studentNo);
+    _academicYearCtrl = TextEditingController(text: d.academicYear);
+    _phoneCtrl = TextEditingController(text: d.phone);
+    _emailCtrl = TextEditingController(text: d.email);
+    _studentAddressCtrl = TextEditingController(text: d.studentAddress);
 
-    _companyNameCtrl = TextEditingController();
-    _companyActivityAreaCtrl = TextEditingController();
-    _companyPhoneCtrl = TextEditingController();
-    _companyEmailCtrl = TextEditingController();
-    _companyAddressCtrl = TextEditingController();
+    _companyNameCtrl = TextEditingController(text: d.companyName);
+    _companyActivityAreaCtrl = TextEditingController(text: d.companyActivityArea);
+    _companyPhoneCtrl = TextEditingController(text: d.companyPhone);
+    _companyEmailCtrl = TextEditingController(text: d.companyEmail);
+    _companyAddressCtrl = TextEditingController(text: d.companyAddress);
 
-    _supervisorNameCtrl = TextEditingController();
-    _supervisorTitleCtrl = TextEditingController();
-    _supervisorPhoneCtrl = TextEditingController();
-    _supervisorEmailCtrl = TextEditingController();
+    _supervisorNameCtrl = TextEditingController(text: d.supervisorName);
+    _supervisorTitleCtrl = TextEditingController(text: d.supervisorTitle);
+    _supervisorPhoneCtrl = TextEditingController(text: d.supervisorPhone);
+    _supervisorEmailCtrl = TextEditingController(text: d.supervisorEmail);
 
-    _prevInternship1CompanyCtrl = TextEditingController();
-    _prevInternship1DaysCtrl = TextEditingController();
-    _prevInternship2CompanyCtrl = TextEditingController();
-    _prevInternship2DaysCtrl = TextEditingController();
+    _prevInternship1CompanyCtrl =
+        TextEditingController(text: d.prevInternship1Company);
+    _prevInternship1DaysCtrl =
+        TextEditingController(text: d.prevInternship1Days);
+    _prevInternship2CompanyCtrl =
+        TextEditingController(text: d.prevInternship2Company);
+    _prevInternship2DaysCtrl =
+        TextEditingController(text: d.prevInternship2Days);
+
+    _bindDraftSync();
+    widget.controller.addListener(_handleControllerChanged);
+  }
+
+  void _bindDraftSync() {
+    _studentNameCtrl.addListener(() => _draft.studentName = _studentNameCtrl.text);
+    _studentNoCtrl.addListener(() => _draft.studentNo = _studentNoCtrl.text);
+    _academicYearCtrl
+        .addListener(() => _draft.academicYear = _academicYearCtrl.text);
+    _phoneCtrl.addListener(() => _draft.phone = _phoneCtrl.text);
+    _emailCtrl.addListener(() => _draft.email = _emailCtrl.text);
+    _studentAddressCtrl
+        .addListener(() => _draft.studentAddress = _studentAddressCtrl.text);
+
+    _companyNameCtrl.addListener(() => _draft.companyName = _companyNameCtrl.text);
+    _companyActivityAreaCtrl.addListener(
+      () => _draft.companyActivityArea = _companyActivityAreaCtrl.text,
+    );
+    _companyPhoneCtrl
+        .addListener(() => _draft.companyPhone = _companyPhoneCtrl.text);
+    _companyEmailCtrl
+        .addListener(() => _draft.companyEmail = _companyEmailCtrl.text);
+    _companyAddressCtrl
+        .addListener(() => _draft.companyAddress = _companyAddressCtrl.text);
+
+    _supervisorNameCtrl
+        .addListener(() => _draft.supervisorName = _supervisorNameCtrl.text);
+    _supervisorTitleCtrl
+        .addListener(() => _draft.supervisorTitle = _supervisorTitleCtrl.text);
+    _supervisorPhoneCtrl
+        .addListener(() => _draft.supervisorPhone = _supervisorPhoneCtrl.text);
+    _supervisorEmailCtrl
+        .addListener(() => _draft.supervisorEmail = _supervisorEmailCtrl.text);
+
+    _prevInternship1CompanyCtrl.addListener(
+      () => _draft.prevInternship1Company = _prevInternship1CompanyCtrl.text,
+    );
+    _prevInternship1DaysCtrl.addListener(
+      () => _draft.prevInternship1Days = _prevInternship1DaysCtrl.text,
+    );
+    _prevInternship2CompanyCtrl.addListener(
+      () => _draft.prevInternship2Company = _prevInternship2CompanyCtrl.text,
+    );
+    _prevInternship2DaysCtrl.addListener(
+      () => _draft.prevInternship2Days = _prevInternship2DaysCtrl.text,
+    );
+  }
+
+  void _handleControllerChanged() {
+    if (!mounted) return;
+    if (_academicYearCtrl.text != _draft.academicYear) {
+      _academicYearCtrl.text = _draft.academicYear;
+    }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_handleControllerChanged);
     _studentNameCtrl.dispose();
     _studentNoCtrl.dispose();
     _academicYearCtrl.dispose();
@@ -117,35 +172,52 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   String _formatIsoDate(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+  List<AcademicPeriodModel> _eligiblePeriods() {
+    final eligibleIds = widget.controller.eligibilityResult?.eligiblePeriodIds;
+    if (eligibleIds == null || eligibleIds.isEmpty) return const [];
+    return widget.controller.academicPeriods
+        .where((p) => eligibleIds.contains(p.id))
+        .toList(growable: false);
+  }
+
+  String? _resolveSelectedPeriodId(List<AcademicPeriodModel> eligiblePeriods) {
+    final current = widget.controller.selectedPeriodId;
+    if (eligiblePeriods.isEmpty) return current;
+    if (current != null && eligiblePeriods.any((p) => p.id == current)) {
+      return current;
+    }
+    return eligiblePeriods.first.id;
+  }
+
   Map<String, dynamic> _buildGeneratePayload(
     DocumentTemplateOption selectedTemplate,
     String outputExtension,
+    String? periodId,
   ) {
+    final isControlForm =
+        selectedTemplate.templateKey == 'erciyes_control_form';
     final calc = widget.controller.lastDateCalculation;
-    final startDate = calc?.effectiveStartDate ?? DateTime(2027, 6, 28);
-    final endDate = calc?.endDate ?? DateTime(2027, 7, 23);
-    final workDays = calc?.countedWorkDays ?? 20;
-    final weeklyWorkDays = calc?.workdayMode ?? 5;
-    final eligibleIds = widget.controller.eligibilityResult?.eligiblePeriodIds;
-    final periodId = widget.controller.selectedPeriodId ??
-        (eligibleIds != null && eligibleIds.isNotEmpty
-            ? eligibleIds.first
-            : 'Y3_SUM');
+    final selectedPeriod = widget.controller.findAcademicPeriodById(periodId);
+    final resolvedAcademicYear = _academicYearCtrl.text.trim().isNotEmpty
+        ? _academicYearCtrl.text.trim()
+        : (selectedPeriod?.academicYear ?? '');
 
     return <String, dynamic>{
-      'period_id': periodId,
+      if (periodId != null && periodId.isNotEmpty) 'period_id': periodId,
       'template_key': selectedTemplate.templateKey,
       'output_format': outputExtension,
       'student_name': _studentNameCtrl.text.trim(),
       'student_no': _studentNoCtrl.text.trim(),
-      'academic_year': _academicYearCtrl.text.trim(),
+      if (resolvedAcademicYear.isNotEmpty) 'academic_year': resolvedAcademicYear,
       'phone': _phoneCtrl.text.trim(),
       'email': _emailCtrl.text.trim(),
       'address': _studentAddressCtrl.text.trim(),
-      'start_date': _formatIsoDate(startDate),
-      'end_date': _formatIsoDate(endDate),
-      'work_days': workDays,
-      'weekly_work_days': weeklyWorkDays,
+      if (!isControlForm && calc != null) ...{
+        'start_date': _formatIsoDate(calc.effectiveStartDate),
+        'end_date': _formatIsoDate(calc.endDate),
+        'work_days': calc.countedWorkDays,
+        'weekly_work_days': calc.workdayMode,
+      },
       'company_name': _companyNameCtrl.text.trim(),
       'company_activity_area': _companyActivityAreaCtrl.text.trim(),
       'company_phone': _companyPhoneCtrl.text.trim(),
@@ -156,35 +228,53 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       'supervisor_phone': _supervisorPhoneCtrl.text.trim(),
       'supervisor_email': _supervisorEmailCtrl.text.trim(),
       'application_date': _formatIsoDate(DateTime.now()),
-      'has_previous_internship': _hasPreviousInternship,
-      if (_hasPreviousInternship &&
+      'has_previous_internship': _draft.hasPreviousInternship,
+      if (_draft.hasPreviousInternship &&
           _prevInternship1CompanyCtrl.text.trim().isNotEmpty)
         'prev_internship_1_company': _prevInternship1CompanyCtrl.text.trim(),
-      if (_hasPreviousInternship &&
+      if (_draft.hasPreviousInternship &&
           _prevInternship1DaysCtrl.text.trim().isNotEmpty)
         'prev_internship_1_days': _prevInternship1DaysCtrl.text.trim(),
-      if (_hasPreviousInternship &&
+      if (_draft.hasPreviousInternship &&
           _prevInternship2CompanyCtrl.text.trim().isNotEmpty)
         'prev_internship_2_company': _prevInternship2CompanyCtrl.text.trim(),
-      if (_hasPreviousInternship &&
+      if (_draft.hasPreviousInternship &&
           _prevInternship2DaysCtrl.text.trim().isNotEmpty)
         'prev_internship_2_days': _prevInternship2DaysCtrl.text.trim(),
-      'checklist_docs_completed': _docsCompleted,
-      'checklist_company_agreement': _companyAgreement,
-      'checklist_engineer_present': _engineerPresent,
-      'checklist_rejected_resubmission': _rejectedResubmission,
-      'checklist_same_company_approval': _sameCompanyApproval,
+      'checklist_docs_completed': _draft.docsCompleted,
+      'checklist_company_agreement': _draft.companyAgreement,
+      'checklist_engineer_present': _draft.engineerPresent,
+      'checklist_rejected_resubmission': _draft.rejectedResubmission,
+      'checklist_same_company_approval': _draft.sameCompanyApproval,
     };
   }
 
   void _showDownloadSnackBar(TemplateDownloadOutcome outcome) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+
+    if (outcome.cancelled) {
+      messenger.showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 3),
+          backgroundColor: ErciyesColors.inkPrimary,
+          content: Text('Dosya kaydetme iptal edildi.'),
+        ),
+      );
+      return;
+    }
+
+    if (outcome.succeeded && outcome.savedFilePath != null) {
+      setState(() => _lastDownloadedOutcome = outcome);
+    }
+
     SnackBarAction? action;
     if (outcome.requiresReEvaluation) {
       action = SnackBarAction(
-        label: 'Transkripte Git',
+        label: 'Yeniden Değerlendir',
         textColor: const Color(0xFFFFE082),
         onPressed: () {
-          widget.controller.setTabIndex(0);
+          widget.controller.reEvaluateOrPromptUpload();
         },
       );
     } else if (!outcome.succeeded) {
@@ -193,22 +283,24 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         textColor: const Color(0xFF9AC0F5),
         onPressed: () {
           if (mounted) {
-            setState(() => _sectionIndex = 1);
+            setState(() => _draft.sectionIndex = 1);
           }
         },
       );
     } else if (outcome.savedFilePath != null) {
       action = SnackBarAction(
-        label: 'Paylaş / Aç',
+        label: 'Aç',
         textColor: const Color(0xFF7CE2A6),
         onPressed: () {
-          widget.controller.shareDownloadedOutcome(outcome);
+          widget.controller.openDownloadedOutcome(outcome);
         },
       );
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
+    messenger.showSnackBar(
       SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 5),
         backgroundColor: outcome.succeeded
             ? ErciyesColors.navyDeep
             : ErciyesColors.notEligibleFg,
@@ -222,7 +314,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     List<DocumentTemplateOption> fillableTemplates,
   ) {
     for (final tpl in fillableTemplates) {
-      if (tpl.templateKey == _selectedTemplateKey) {
+      if (tpl.templateKey == _draft.selectedTemplateKey) {
         return tpl;
       }
     }
@@ -231,19 +323,44 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
   Future<void> _handleGenerate(
     DocumentTemplateOption selectedTemplate,
+    String? periodId,
     String startDateText,
     String endDateText,
   ) async {
+    final isControlForm =
+        selectedTemplate.templateKey == 'erciyes_control_form';
+    if (!isControlForm && widget.controller.lastDateCalculation == null) {
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            persist: false,
+            duration: const Duration(seconds: 5),
+            backgroundColor: ErciyesColors.reviewFg,
+            content: const Text('Önce staj tarihini hesaplayın.'),
+            action: SnackBarAction(
+              label: 'Takvime Git',
+              textColor: ErciyesColors.surface,
+              onPressed: () => widget.controller.setTabIndex(1),
+            ),
+          ),
+        );
+      return;
+    }
+
     final formState = _formKey.currentState;
     if (formState != null && !formState.validate()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          backgroundColor: ErciyesColors.reviewFg,
-          content: Text(
-            'Lütfen formdaki zorunlu alanları eksiksiz ve geçerli biçimde doldurun.',
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 4),
+            backgroundColor: ErciyesColors.reviewFg,
+            content: Text(
+              'Lütfen formdaki zorunlu alanları eksiksiz ve geçerli biçimde doldurun.',
+            ),
           ),
-        ),
-      );
+        );
       return;
     }
 
@@ -252,10 +369,11 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     if (!mounted) return;
     setState(() => _isGenerating = false);
 
-    final ext = selectedTemplate.supportsPdfOverlay || _outputFormatIndex == 0
-        ? 'pdf'
-        : 'docx';
-    final payload = _buildGeneratePayload(selectedTemplate, ext);
+    final ext =
+        selectedTemplate.supportsPdfOverlay || _draft.outputFormatIndex == 0
+            ? 'pdf'
+            : 'docx';
+    final payload = _buildGeneratePayload(selectedTemplate, ext, periodId);
 
     final outcome = await DocumentPreviewSheet.show(
       context,
@@ -266,7 +384,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       companyName: _companyNameCtrl.text.trim().isEmpty
           ? '—'
           : _companyNameCtrl.text.trim(),
-      dateRangeText: '$startDateText – $endDateText',
+      dateRangeText: isControlForm
+          ? 'Başvuru tarihi: ${_formatDate(DateTime.now())}'
+          : '$startDateText – $endDateText',
       onDownload: () => widget.controller.generateAndDownloadDocument(
         template: selectedTemplate,
         outputExtension: ext,
@@ -294,13 +414,19 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       fillableTemplates.isNotEmpty ? fillableTemplates : allTemplates,
     );
 
+    final eligiblePeriods = _eligiblePeriods();
+    final selectedPeriodId = _resolveSelectedPeriodId(eligiblePeriods);
     final calc = widget.controller.lastDateCalculation;
+    final hasCalculatedDates = calc != null;
     final startText =
-        calc != null ? _formatDate(calc.effectiveStartDate) : '28.06.2027';
-    final endText = calc != null ? _formatDate(calc.endDate) : '23.07.2027';
-    final workDaysText = '${calc?.countedWorkDays ?? 20}';
-    final modeText = (calc?.workdayMode ?? 5) == 6 ? '6 Gün' : '5 Gün';
+        calc != null ? _formatDate(calc.effectiveStartDate) : 'Hesaplanmadı';
+    final endText = calc != null ? _formatDate(calc.endDate) : 'Hesaplanmadı';
+    final workDaysText = calc != null ? '${calc.countedWorkDays}' : '—';
+    final modeText = calc != null
+        ? (calc.workdayMode == 6 ? '6 Gün' : '5 Gün')
+        : '—';
     final applicationDateText = _formatDate(DateTime.now());
+    final savedOutcome = _lastDownloadedOutcome;
 
     return RefreshIndicator(
       color: ErciyesColors.navyDeep,
@@ -310,28 +436,43 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         children: [
           AuthorizationStatusBanner(
             eligibilityResult: widget.controller.eligibilityResult,
+            isAuthorized: widget.controller.isDocumentAuthorized,
+            isExpired: widget.controller.documentAuthorizationExpired,
+            remainingDuration: widget.controller.documentAuthorizationRemaining,
             onGoToTranscript: () => widget.controller.setTabIndex(0),
+            onReEvaluate: () => widget.controller.reEvaluateOrPromptUpload(),
           ),
+          if (savedOutcome != null && savedOutcome.savedFilePath != null) ...[
+            const SizedBox(height: 12),
+            _SavedFileActionCard(
+              outcome: savedOutcome,
+              onOpen: () => widget.controller.openDownloadedOutcome(savedOutcome),
+              onShare: () =>
+                  widget.controller.shareDownloadedOutcome(savedOutcome),
+              onDismiss: () => setState(() => _lastDownloadedOutcome = null),
+            ),
+          ],
           const SizedBox(height: 12),
           SmoothSegmentedControl(
             options: [
               'Form Üret (${fillableTemplates.length})',
               'Resmî Katalog (${allTemplates.length})',
             ],
-            selectedIndex: _sectionIndex,
-            onChanged: (idx) => setState(() => _sectionIndex = idx),
+            selectedIndex: _draft.sectionIndex,
+            onChanged: (idx) => setState(() => _draft.sectionIndex = idx),
           ),
           const SizedBox(height: 14),
-          if (_sectionIndex == 0) ...[
+          if (_draft.sectionIndex == 0) ...[
             TemplateSelectorCarousel(
               templates: fillableTemplates,
               selectedTemplateKey: selectedTemplate.templateKey,
               downloadingTemplateId: _downloadingTemplateId,
+              isOnline: widget.controller.templatesSyncedFromBackend,
               onDownloadBlank: _handleDownloadTemplate,
               onSelect: (tpl) => setState(() {
-                _selectedTemplateKey = tpl.templateKey;
+                _draft.selectedTemplateKey = tpl.templateKey;
                 if (tpl.supportsPdfOverlay) {
-                  _outputFormatIndex = 0;
+                  _draft.outputFormatIndex = 0;
                 }
               }),
             ),
@@ -340,56 +481,67 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               key: _formKey,
               autovalidateMode: AutovalidateMode.onUserInteraction,
               child: DocumentFormSections(
-              selectedTemplate: selectedTemplate,
-              outputFormatIndex: _outputFormatIndex,
-              onChangeOutputFormat: (i) =>
-                  setState(() => _outputFormatIndex = i),
-              studentNameController: _studentNameCtrl,
-              studentNoController: _studentNoCtrl,
-              academicYearController: _academicYearCtrl,
-              phoneController: _phoneCtrl,
-              emailController: _emailCtrl,
-              studentAddressController: _studentAddressCtrl,
-              companyNameController: _companyNameCtrl,
-              companyActivityAreaController: _companyActivityAreaCtrl,
-              companyPhoneController: _companyPhoneCtrl,
-              companyEmailController: _companyEmailCtrl,
-              companyAddressController: _companyAddressCtrl,
-              supervisorNameController: _supervisorNameCtrl,
-              supervisorTitleController: _supervisorTitleCtrl,
-              supervisorPhoneController: _supervisorPhoneCtrl,
-              supervisorEmailController: _supervisorEmailCtrl,
-              startDateText: startText,
-              endDateText: endText,
-              workDaysText: workDaysText,
-              workdayModeText: modeText,
-              applicationDateText: applicationDateText,
-              hasPreviousInternship: _hasPreviousInternship,
-              onToggleHasPreviousInternship: (v) =>
-                  setState(() => _hasPreviousInternship = v),
-              prevInternship1CompanyController: _prevInternship1CompanyCtrl,
-              prevInternship1DaysController: _prevInternship1DaysCtrl,
-              prevInternship2CompanyController: _prevInternship2CompanyCtrl,
-              prevInternship2DaysController: _prevInternship2DaysCtrl,
-              docsCompleted: _docsCompleted,
-              companyAgreement: _companyAgreement,
-              engineerPresent: _engineerPresent,
-              rejectedResubmission: _rejectedResubmission,
-              sameCompanyApproval: _sameCompanyApproval,
-              onToggleDocsCompleted: (v) => setState(() => _docsCompleted = v),
-              onToggleCompanyAgreement: (v) =>
-                  setState(() => _companyAgreement = v),
-              onToggleEngineerPresent: (v) =>
-                  setState(() => _engineerPresent = v),
-              onToggleRejectedResubmission: (v) =>
-                  setState(() => _rejectedResubmission = v),
-              onToggleSameCompanyApproval: (v) =>
-                  setState(() => _sameCompanyApproval = v),
-              isAuthorized: widget.controller.isDocumentAuthorized,
-              isGenerating: _isGenerating,
-              onGenerate: () =>
-                  _handleGenerate(selectedTemplate, startText, endText),
-            ),
+                selectedTemplate: selectedTemplate,
+                outputFormatIndex: _draft.outputFormatIndex,
+                onChangeOutputFormat: (i) =>
+                    setState(() => _draft.outputFormatIndex = i),
+                eligiblePeriods: eligiblePeriods,
+                selectedPeriodId: selectedPeriodId,
+                onChangePeriod: (pid) =>
+                    widget.controller.selectPeriodForDocument(pid),
+                hasCalculatedDates: hasCalculatedDates,
+                onGoToCalendar: () => widget.controller.setTabIndex(1),
+                studentNameController: _studentNameCtrl,
+                studentNoController: _studentNoCtrl,
+                academicYearController: _academicYearCtrl,
+                phoneController: _phoneCtrl,
+                emailController: _emailCtrl,
+                studentAddressController: _studentAddressCtrl,
+                companyNameController: _companyNameCtrl,
+                companyActivityAreaController: _companyActivityAreaCtrl,
+                companyPhoneController: _companyPhoneCtrl,
+                companyEmailController: _companyEmailCtrl,
+                companyAddressController: _companyAddressCtrl,
+                supervisorNameController: _supervisorNameCtrl,
+                supervisorTitleController: _supervisorTitleCtrl,
+                supervisorPhoneController: _supervisorPhoneCtrl,
+                supervisorEmailController: _supervisorEmailCtrl,
+                startDateText: startText,
+                endDateText: endText,
+                workDaysText: workDaysText,
+                workdayModeText: modeText,
+                applicationDateText: applicationDateText,
+                hasPreviousInternship: _draft.hasPreviousInternship,
+                onToggleHasPreviousInternship: (v) =>
+                    setState(() => _draft.hasPreviousInternship = v),
+                prevInternship1CompanyController: _prevInternship1CompanyCtrl,
+                prevInternship1DaysController: _prevInternship1DaysCtrl,
+                prevInternship2CompanyController: _prevInternship2CompanyCtrl,
+                prevInternship2DaysController: _prevInternship2DaysCtrl,
+                docsCompleted: _draft.docsCompleted,
+                companyAgreement: _draft.companyAgreement,
+                engineerPresent: _draft.engineerPresent,
+                rejectedResubmission: _draft.rejectedResubmission,
+                sameCompanyApproval: _draft.sameCompanyApproval,
+                onToggleDocsCompleted: (v) =>
+                    setState(() => _draft.docsCompleted = v),
+                onToggleCompanyAgreement: (v) =>
+                    setState(() => _draft.companyAgreement = v),
+                onToggleEngineerPresent: (v) =>
+                    setState(() => _draft.engineerPresent = v),
+                onToggleRejectedResubmission: (v) =>
+                    setState(() => _draft.rejectedResubmission = v),
+                onToggleSameCompanyApproval: (v) =>
+                    setState(() => _draft.sameCompanyApproval = v),
+                isAuthorized: widget.controller.isDocumentAuthorized,
+                isGenerating: _isGenerating,
+                onGenerate: () => _handleGenerate(
+                  selectedTemplate,
+                  selectedPeriodId,
+                  startText,
+                  endText,
+                ),
+              ),
             ),
           ] else ...[
             OfficialTemplateCatalog(
@@ -400,14 +552,87 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
               onRefresh: widget.controller.refreshDocumentTemplates,
               onDownload: _handleDownloadTemplate,
               onFillTemplate: (tpl) => setState(() {
-                _selectedTemplateKey = tpl.templateKey;
+                _draft.selectedTemplateKey = tpl.templateKey;
                 if (tpl.supportsPdfOverlay) {
-                  _outputFormatIndex = 0;
+                  _draft.outputFormatIndex = 0;
                 }
-                _sectionIndex = 0;
+                _draft.sectionIndex = 0;
               }),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _SavedFileActionCard extends StatelessWidget {
+  const _SavedFileActionCard({
+    required this.outcome,
+    required this.onOpen,
+    required this.onShare,
+    required this.onDismiss,
+  });
+
+  final TemplateDownloadOutcome outcome;
+  final VoidCallback onOpen;
+  final VoidCallback onShare;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return SectionCard(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.file_download_done_rounded,
+                color: ErciyesColors.eligibleFg,
+                size: 20,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  outcome.filename,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: 'Kapat',
+                onPressed: onDismiss,
+                icon: const Icon(Icons.close_rounded, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: ErciyesButton(
+                  label: 'Aç',
+                  icon: Icons.open_in_new_rounded,
+                  compact: true,
+                  onPressed: onOpen,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ErciyesButton(
+                  label: 'Paylaş',
+                  icon: Icons.share_outlined,
+                  variant: ErciyesButtonVariant.outline,
+                  compact: true,
+                  onPressed: onShare,
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

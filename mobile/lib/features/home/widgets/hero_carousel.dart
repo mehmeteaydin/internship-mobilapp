@@ -45,11 +45,13 @@ class _HeroCarouselState extends State<HeroCarousel> {
   @override
   Widget build(BuildContext context) {
     const items = ErciyesMockData.heroBanners;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.6);
+    final carouselHeight = 194 * textScale;
 
     return Column(
       children: [
         SizedBox(
-          height: 194,
+          height: carouselHeight,
           child: PageView.builder(
             controller: _pageController,
             itemCount: items.length,

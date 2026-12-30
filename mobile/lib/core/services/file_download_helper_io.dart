@@ -1,11 +1,45 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
+import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'file_download_helper_types.dart';
+
+const String _tempExportsFolderName = 'staj_yardimcisi_exports';
+
+Future<void> cleanupTemporaryExports() async {
+  try {
+    final tempDir = await getTemporaryDirectory();
+    final exportDir = Directory(
+      '${tempDir.path}${Platform.pathSeparator}$_tempExportsFolderName',
+    );
+    if (await exportDir.exists()) {
+      await exportDir.delete(recursive: true);
+    }
+  } catch (_) {
+    // Geçici dosya temizliği başarısız olursa kaydetme akışı kesilmez.
+  }
+}
+
+Future<File> _writeTempExportCopy({
+  required Uint8List bytes,
+  required String safeName,
+}) async {
+  await cleanupTemporaryExports();
+  final tempDir = await getTemporaryDirectory();
+  final exportDir = Directory(
+    '${tempDir.path}${Platform.pathSeparator}$_tempExportsFolderName',
+  );
+  if (!await exportDir.exists()) {
+    await exportDir.create(recursive: true);
+  }
+  final file = File('${exportDir.path}${Platform.pathSeparator}$safeName');
+  await file.writeAsBytes(bytes, flush: true);
+  return file;
+}
 
 Future<FileSaveResult> saveFileBytesToDirectory({
   required Directory directory,
@@ -44,36 +78,46 @@ Future<FileSaveResult> saveFileBytes({
   required String filename,
   required String contentType,
 }) async {
+  final safeName = sanitizeDownloadFilename(filename);
   try {
-    Directory? targetDir;
-    String locationLabel;
+    final chosenPath = await FilePicker.platform.saveFile(
+      dialogTitle: 'Belgeyi Kaydet',
+      fileName: safeName,
+      bytes: bytes,
+    );
 
-    if (Platform.isAndroid) {
-      targetDir = await getDownloadsDirectory();
-      if (targetDir != null) {
-        locationLabel = 'Uygulama İndirilenler (Download)';
-      } else {
-        targetDir = await getApplicationDocumentsDirectory();
-        locationLabel = 'Uygulama Belgeleri';
+    if (chosenPath == null || chosenPath.trim().isEmpty) {
+      return const FileSaveResult(saved: false, cancelled: true);
+    }
+
+    final trimmedPath = chosenPath.trim();
+    final isContentUri = trimmedPath.startsWith('content://');
+    String? accessiblePath;
+
+    if (!isContentUri) {
+      final savedFile = File(trimmedPath);
+      if (Platform.isLinux || Platform.isMacOS || Platform.isWindows) {
+        await savedFile.writeAsBytes(bytes, flush: true);
       }
-    } else if (Platform.isIOS) {
-      targetDir = await getApplicationDocumentsDirectory();
-      locationLabel = 'Uygulama Belgeleri (Dosyalar)';
-    } else {
-      targetDir = await getDownloadsDirectory();
-      if (targetDir != null) {
-        locationLabel = 'İndirilenler (Downloads)';
-      } else {
-        targetDir = await getApplicationDocumentsDirectory();
-        locationLabel = 'Belgeler';
+      if (await savedFile.exists()) {
+        accessiblePath = savedFile.path;
       }
     }
 
-    return await saveFileBytesToDirectory(
-      directory: targetDir,
-      locationLabel: locationLabel,
-      bytes: bytes,
-      filename: filename,
+    if (accessiblePath == null) {
+      final tempCopy = await _writeTempExportCopy(
+        bytes: bytes,
+        safeName: safeName,
+      );
+      accessiblePath = tempCopy.path;
+    } else {
+      await cleanupTemporaryExports();
+    }
+
+    return FileSaveResult(
+      saved: true,
+      filePath: accessiblePath,
+      locationLabel: 'Seçtiğiniz Konum',
     );
   } on MissingPluginException {
     return const FileSaveResult(saved: false);
@@ -81,6 +125,20 @@ Future<FileSaveResult> saveFileBytes({
     return const FileSaveResult(saved: false);
   } catch (_) {
     return const FileSaveResult(saved: false);
+  }
+}
+
+Future<bool> openSavedFile({
+  required String filePath,
+  required String contentType,
+}) async {
+  try {
+    final result = await OpenFilex.open(filePath, type: contentType);
+    return result.type == ResultType.done;
+  } on MissingPluginException {
+    return false;
+  } catch (_) {
+    return false;
   }
 }
 

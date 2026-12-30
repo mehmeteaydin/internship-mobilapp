@@ -12,6 +12,11 @@ class DocumentFormSections extends StatelessWidget {
     required this.selectedTemplate,
     required this.outputFormatIndex,
     required this.onChangeOutputFormat,
+    required this.hasCalculatedDates,
+    required this.onGoToCalendar,
+    this.eligiblePeriods = const [],
+    this.selectedPeriodId,
+    this.onChangePeriod,
     required this.studentNameController,
     required this.studentNoController,
     required this.academicYearController,
@@ -56,6 +61,11 @@ class DocumentFormSections extends StatelessWidget {
   final DocumentTemplateOption selectedTemplate;
   final int outputFormatIndex; // 0: PDF, 1: DOCX
   final ValueChanged<int> onChangeOutputFormat;
+  final bool hasCalculatedDates;
+  final VoidCallback onGoToCalendar;
+  final List<AcademicPeriodModel> eligiblePeriods;
+  final String? selectedPeriodId;
+  final ValueChanged<String>? onChangePeriod;
 
   final TextEditingController studentNameController;
   final TextEditingController studentNoController;
@@ -108,9 +118,56 @@ class DocumentFormSections extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final needsDates = !_isControlForm && !hasCalculatedDates;
+    final canGenerate = isAuthorized && !needsDates;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (eligiblePeriods.isNotEmpty) ...[
+          SectionCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Staj Dönemi',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  key: ValueKey<String?>(selectedPeriodId),
+                  initialValue: selectedPeriodId != null &&
+                          eligiblePeriods.any((p) => p.id == selectedPeriodId)
+                      ? selectedPeriodId
+                      : eligiblePeriods.first.id,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(
+                      Icons.school_outlined,
+                      color: ErciyesColors.crestBlue,
+                    ),
+                  ),
+                  items: [
+                    for (final AcademicPeriodModel p in eligiblePeriods)
+                      DropdownMenuItem<String>(
+                        value: p.id,
+                        child: Text(
+                          p.displayLabel,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (val) {
+                    if (val != null && onChangePeriod != null) {
+                      onChangePeriod!(val);
+                    }
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         if (_isControlForm) ..._buildControlFormSections(context),
         if (!_isControlForm) ..._buildMandatoryFormSections(context),
         const SizedBox(height: 14),
@@ -140,7 +197,7 @@ class DocumentFormSections extends StatelessWidget {
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'Erciyes Kontrol Formu doğrudan orijinal PDF şablonu üzerine (PDF Overlay) üretilir.',
+                          'Erciyes Kontrol Formu doğrudan orijinal PDF şablonu üzerine üretilir.',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
@@ -153,18 +210,66 @@ class DocumentFormSections extends StatelessWidget {
                 )
               else
                 SmoothSegmentedControl(
-                  options: const ['PDF (tmpfs · Tavsiye)', 'DOCX (Düzenlenebilir)'],
+                  options: const ['PDF (Tavsiye)', 'DOCX (Düzenlenebilir)'],
                   selectedIndex: outputFormatIndex,
                   onChanged: onChangeOutputFormat,
                 ),
+              if (needsDates) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: ErciyesColors.reviewBg,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: ErciyesColors.reviewFg.withAlpha(70),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.event_busy_outlined,
+                            size: 18,
+                            color: ErciyesColors.reviewFg,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Önce staj tarihini hesaplayın.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: ErciyesColors.reviewFg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      ErciyesButton(
+                        label: 'Takvime Git ve Hesapla',
+                        icon: Icons.calendar_month_outlined,
+                        variant: ErciyesButtonVariant.secondary,
+                        compact: true,
+                        onPressed: onGoToCalendar,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 14),
               ErciyesButton(
-                label: isAuthorized
-                    ? 'Resmî Belgeyi Hazırla'
-                    : 'Önce Transkript Onayı Gerekli',
+                label: !isAuthorized
+                    ? 'Önce Transkript Onayı Gerekli'
+                    : (needsDates
+                        ? 'Önce Staj Tarihini Hesaplayın'
+                        : 'Resmî Belgeyi Hazırla'),
                 icon: Icons.file_download_outlined,
                 isLoading: isGenerating,
-                onPressed: isAuthorized ? onGenerate : null,
+                onPressed: canGenerate ? onGenerate : null,
               ),
             ],
           ),
@@ -289,30 +394,49 @@ class DocumentFormSections extends StatelessWidget {
       const SizedBox(height: 10),
       SmoothExpandableCard(
         title: '2. Staj Tarihleri ve Çalışma Süresi',
-        subtitle: '$startDateText – $endDateText · $workDaysText gün',
+        subtitle: hasCalculatedDates
+            ? '$startDateText – $endDateText · $workDaysText gün'
+            : 'Henüz tarih hesaplanmadı',
         icon: Icons.date_range_outlined,
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: _ReadonlyMeta(label: 'Başlangıç', value: startDateText),
+            Row(
+              children: [
+                Expanded(
+                  child: _ReadonlyMeta(label: 'Başlangıç', value: startDateText),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ReadonlyMeta(label: 'Bitiş', value: endDateText),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ReadonlyMeta(
+                    label: 'Süre / Haftalık',
+                    value: hasCalculatedDates
+                        ? '$workDaysText · $workdayModeText'
+                        : '—',
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _ReadonlyMeta(label: 'Bitiş', value: endDateText),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _ReadonlyMeta(
-                label: 'Süre / Haftalık',
-                value: '$workDaysText · $workdayModeText',
-              ),
+            const SizedBox(height: 10),
+            ErciyesButton(
+              label: hasCalculatedDates
+                  ? 'Tarihleri Takvimde Güncelle'
+                  : 'Takvime Git ve Hesapla',
+              icon: Icons.calendar_month_outlined,
+              variant: ErciyesButtonVariant.outline,
+              compact: true,
+              onPressed: onGoToCalendar,
             ),
           ],
         ),
       ),
       const SizedBox(height: 10),
       SmoothExpandableCard(
-        title: '3. Kurum ve Danışman Mühendis (Karar 2026/05)',
+        title: '3. Kurum ve Danışman Mühendis',
         subtitle: 'İşyeri faaliyet alanı, iletişim ve yetkili mühendis',
         icon: Icons.business_outlined,
         child: Column(
@@ -487,7 +611,7 @@ class DocumentFormSections extends StatelessWidget {
           children: [
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
-              activeColor: ErciyesColors.navyDeep,
+              activeTrackColor: ErciyesColors.navyDeep,
               value: hasPreviousInternship,
               onChanged: onToggleHasPreviousInternship,
               title: Text(
@@ -547,7 +671,7 @@ class DocumentFormSections extends StatelessWidget {
       const SizedBox(height: 10),
       SmoothExpandableCard(
         title: '3. Başvuru Kontrol Listesi (5 Madde)',
-        subtitle: 'Erciyes Başvuru Kontrol Formu PDF overlay kutucukları',
+        subtitle: 'Erciyes Başvuru Kontrol Formu kutucukları',
         icon: Icons.checklist_rounded,
         initiallyExpanded: true,
         child: Column(
