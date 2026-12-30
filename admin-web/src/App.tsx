@@ -143,7 +143,11 @@ function AdminShell() {
       setSaveMessage(`Yeni taslak oluşturuldu (${created.version_tag}).`);
       await qc.invalidateQueries({ queryKey: ["rule-sets"] });
     },
-    onError: (err) => setGlobalError(formatApiError(err)),
+    onError: async (err) => {
+      setGlobalError(formatApiError(err));
+      // Another commission member may have created the draft already: show it instead of a dead end.
+      await qc.invalidateQueries({ queryKey: ["rule-sets"] });
+    },
   });
 
   const deleteDraftMutation = useMutation({
@@ -241,7 +245,7 @@ function AdminShell() {
             </Button>
           </div>
         </div>
-        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2">
+        <nav className="mx-auto flex max-w-7xl gap-0.5 overflow-x-auto px-4 pb-2 [scrollbar-width:none]">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
@@ -249,7 +253,7 @@ function AdminShell() {
                 key={item.to}
                 to={item.to}
                 className={({ isActive }) =>
-                  `inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  `inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
                     isActive
                       ? "bg-blue-600 text-white"
                       : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"

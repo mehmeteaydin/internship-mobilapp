@@ -322,7 +322,7 @@ export function RuleMatrixPage({
               />
             </div>
             <div>
-              <Label>1. Sınıf Yaz (`Y1_SUM`) Max</Label>
+              <Label>1. Sınıf Yaz Max Staj</Label>
               <Input
                 type="number"
                 min={0}
@@ -340,7 +340,7 @@ export function RuleMatrixPage({
               />
             </div>
             <div className="flex flex-col justify-end">
-              <Badge variant="danger">Y1_SEM: Mutlak Yasak (Değiştirilemez)</Badge>
+              <Badge variant="danger">1. Sınıf Sömestr: her zaman yasak</Badge>
             </div>
           </CardContent>
         </Card>
@@ -452,10 +452,10 @@ export function RuleMatrixPage({
                 <th className="py-2 pr-3">Öğrenci İSG Profili</th>
                 {years.flatMap((y) => [
                   <th key={`y${y}-sem`} className="px-2 py-2 text-center">
-                    Y{y}_SEM
+                    {periodLabel(`Y${y}_SEM`)}
                   </th>,
                   <th key={`y${y}-sum`} className="px-2 py-2 text-center">
-                    Y{y}_SUM
+                    {periodLabel(`Y${y}_SUM`)}
                   </th>,
                 ])}
               </tr>

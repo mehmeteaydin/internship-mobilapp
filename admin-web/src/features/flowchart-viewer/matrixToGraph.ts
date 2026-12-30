@@ -1,3 +1,4 @@
+import { periodLabel, statusLabel } from "@/lib/labels";
 import type { Edge, Node } from "@xyflow/react";
 import type { RuleConfigV31 } from "../rule-matrix/schema";
 
@@ -55,7 +56,7 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
   const hasOverrides = overrideCount > 0;
   const overrideLabel = hasOverrides
     ? `Aktif dönem istisnaları (${overrideCount} adet): ${config.period_overrides
-        .map((o) => `${o.profile_scope} Y${o.academic_year_index}_${o.period_type}->${o.status}`)
+        .map((o) => `${periodLabel(`Y${o.academic_year_index}_${o.period_type}`)}: ${statusLabel(o.status)}`)
         .join(", ")}`
     : "Aktif dönem istisnaları: Yok";
 
@@ -76,7 +77,7 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
       id: "p_isg2",
       position: { x: 610, y: 100 },
       data: {
-        label: `UYGUN (İSG 2): Geçiş sonrası süresiz (SEM max ${semMax} | SUM max ${sumMax})`,
+        label: `UYGUN (İSG 2): Geçiş sonrası süresiz (Sömestr en fazla ${semMax} | Yaz en fazla ${sumMax})`,
       },
       style: { ...NODE_STYLES.success, width: 280 },
     },
@@ -90,7 +91,7 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
       id: "r_y1f",
       position: { x: 20, y: 325 },
       data: {
-        label: `1. Sınıf Güz: Y1_SEM YASAK | Y1_SUM Max ${y1SumMax} (Özel) | Y2_SEM ${semMax} | Y2_SUM ${sumMax}`,
+        label: `1. sınıfta geçti: 1. Sınıf Sömestr YASAK | 1. Sınıf Yaz ${y1SumMax} | 2. Sınıf Sömestr ${semMax} | 2. Sınıf Yaz ${sumMax}`,
       },
       style: { ...NODE_STYLES.warning, width: 240 },
     },
@@ -98,7 +99,7 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
       id: "r_nf",
       position: { x: 280, y: 325 },
       data: {
-        label: `N >= 2 Güz/Bahar: N..N+${validityYears - 1} Yılları (SEM max ${semMax} | SUM max ${sumMax})`,
+        label: `2. sınıf ve sonrası: geçtiği yıl + ${validityYears - 1} yıl (Sömestr en fazla ${semMax} | Yaz en fazla ${sumMax})`,
       },
       style: { ...NODE_STYLES.success, width: 255 },
     },
@@ -111,7 +112,7 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
     {
       id: "r_cond",
       position: { x: 880, y: 230 },
-      data: { label: "KOŞULLU: CONDITIONAL_ELIGIBLE (Belge Üretilemez)" },
+      data: { label: "KOŞULLU UYGUN (Belge Üretilemez)" },
       style: { ...NODE_STYLES.warning, width: 250 },
     },
     {
@@ -123,13 +124,13 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
     {
       id: "r_rev",
       position: { x: 880, y: 335 },
-      data: { label: "İNCELEME: REVIEW_REQUIRED (Komisyona Yönlendir)" },
+      data: { label: "KOMİSYON İNCELEMESİ" },
       style: { ...NODE_STYLES.warning, width: 250 },
     },
     {
       id: "r_no",
       position: { x: 580, y: 445 },
-      data: { label: `YASAK: ${config.undefined_period_policy} (Tüm Dönemler Kapalı)` },
+      data: { label: "UYGUN DEĞİL (Tüm Dönemler Kapalı)" },
       style: { ...NODE_STYLES.danger, width: 260 },
     },
     {
@@ -155,8 +156,8 @@ export function matrixToGraph(config: RuleConfigV31): FlowchartGraphResult {
     { id: "e-start-isg2", source: "start", target: "q_isg2", animated: true },
     { id: "e-isg2-yes", source: "q_isg2", target: "p_isg2", label: "Evet" },
     { id: "e-isg2-no", source: "q_isg2", target: "q_isg1", label: "Hayır" },
-    { id: "e-isg1-y1", source: "q_isg1", target: "r_y1f", label: "N = 1" },
-    { id: "e-isg1-nf", source: "q_isg1", target: "r_nf", label: "N >= 2" },
+    { id: "e-isg1-y1", source: "q_isg1", target: "r_y1f", label: "1. sınıf" },
+    { id: "e-isg1-nf", source: "q_isg1", target: "r_nf", label: "2. sınıf ve sonrası" },
     { id: "e-isg1-no", source: "q_isg1", target: "q_cond", label: "Hayır" },
     { id: "e-cond-yes", source: "q_cond", target: "r_cond", label: "Evet" },
     { id: "e-cond-no", source: "q_cond", target: "q_rev", label: "Hayır" },
@@ -189,7 +190,7 @@ export function configToMermaid(config: RuleConfigV31): string {
   return [
     "flowchart TD",
     `    Start(["${config.title} (v${config.schema_version})"]) --> Q_ISG2{"İSG 2 Kesin Başarılı mı?"}`,
-    `    Q_ISG2 -- "Evet" --> P_ISG2["UYGUN: Süresiz (SEM max ${semMax} / SUM max ${sumMax})"]`,
+    `    Q_ISG2 -- "Evet" --> P_ISG2["UYGUN: Süresiz (Sömestr en fazla ${semMax} / Yaz en fazla ${sumMax})"]`,
     `    Q_ISG2 -- "Hayır" --> Q_ISG1{"İSG 1 Kesin Başarılı mı? (${validity} yıl)"}`,
     `    Q_ISG1 -- "N=1" --> R_Y1["Y1_SEM: YASAK | Y1_SUM: Max ${y1Sum} | Y2_SUM: Max ${sumMax}"]`,
     `    Q_ISG1 -- "N>=2" --> R_NF["N..N+${validity - 1} Penceresi (SEM ${semMax} / SUM ${sumMax})"]`,

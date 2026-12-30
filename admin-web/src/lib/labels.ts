@@ -17,3 +17,22 @@ export function periodLabel(periodId: string): string {
   if (!match) return periodId;
   return `${match[1]}. Sınıf ${match[2] === "SEM" ? "Sömestr" : "Yaz"}`;
 }
+
+const RECORD_STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Taslak",
+  PUBLISHED: "Yayında",
+  ARCHIVED: "Arşiv",
+  ACTIVE: "Aktif",
+  PENDING: "Sırada",
+  RUNNING: "Çalışıyor",
+  SUCCEEDED: "Tamamlandı",
+  FAILED: "Başarısız",
+  ANSWERED: "Yanıtlandı",
+  OUT_OF_SCOPE: "Kapsam dışı",
+  ELIGIBILITY_REDIRECT: "Transkript analizine yönlendirildi",
+  PROMPT_INJECTION_BLOCKED: "Engellendi",
+};
+
+export function recordStatusLabel(status: string): string {
+  return RECORD_STATUS_LABELS[status] ?? status;
+}

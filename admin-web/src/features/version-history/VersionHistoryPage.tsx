@@ -8,7 +8,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Alert, Dialog, Table } from "@/components/ui/primitives";
 import { adminApi, ApiClientError } from "@/lib/api/client";
 import type { RuleSetRecord, SimulateDiffResponse } from "@/lib/api/types";
-import { periodLabel, statusLabel } from "@/lib/labels";
+import { periodLabel, recordStatusLabel, statusLabel } from "@/lib/labels";
 import { formatApiError } from "../auth/AuthContext";
 import { computeNextDraftVersionTag } from "./versionTag";
 
@@ -91,7 +91,7 @@ export function VersionHistoryPage({
   const rollbackMutation = useMutation({
     mutationFn: (rs: RuleSetRecord) => adminApi.rollbackRuleSet(rs.id),
     onSuccess: async (created) => {
-      setStatusMsg(`Eski sürüm silinmeden yeni rollback sürümü (${created.version_tag}) yayınlandı.`);
+      setStatusMsg(`Eski sürüm silinmeden yeni geri dönüş sürümü (${created.version_tag}) yayınlandı.`);
       setRollbackTarget(null);
       await onRefresh();
     },
@@ -216,9 +216,9 @@ export function VersionHistoryPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>Kural Sürüm Geçmişi, Simülasyon ve Rollback</CardTitle>
+          <CardTitle>Kural Sürüm Geçmişi, Simülasyon ve Geri Dönüş</CardTitle>
           <CardDescription>
-            Yayınlanmış sürümler değiştirilemez veya silinemez. Rollback işlemi yeni bir sürüm kaydı oluşturur.
+            Yayınlanmış sürümler değiştirilemez veya silinemez. Eski sürüme dönmek yeni bir sürüm kaydı oluşturur.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -246,7 +246,7 @@ export function VersionHistoryPage({
                             : "outline"
                       }
                     >
-                      {rs.status}
+                      {recordStatusLabel(rs.status)}
                     </Badge>
                   </td>
                   <td className="py-2.5 pr-3 text-xs text-slate-600">
@@ -285,7 +285,7 @@ export function VersionHistoryPage({
                             disabled={anyPending}
                             onClick={() => setRollbackTarget(rs)}
                           >
-                            <RotateCcw className="h-3.5 w-3.5" /> Rollback
+                            <RotateCcw className="h-3.5 w-3.5" /> Bu Sürüme Dön
                           </Button>
                         )}
                       </>
@@ -498,7 +498,7 @@ export function VersionHistoryPage({
       <Dialog
         open={Boolean(rollbackTarget)}
         onClose={() => setRollbackTarget(null)}
-        title={`Rollback Onayı (${rollbackTarget?.version_tag})`}
+        title={`Geri Dönüş Onayı (${rollbackTarget?.version_tag})`}
       >
         <div className="space-y-4">
           <Alert variant="warning">
@@ -515,7 +515,7 @@ export function VersionHistoryPage({
                 handleRollback(rollbackTarget);
               }}
             >
-              {rollbackMutation.isPending ? "Uygulanıyor..." : "Rollback Onayla"}
+              {rollbackMutation.isPending ? "Uygulanıyor..." : "Geri Dönüşü Onayla"}
             </Button>
           </div>
         </div>
