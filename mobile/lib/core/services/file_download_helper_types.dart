@@ -3,11 +3,13 @@ class FileSaveResult {
     required this.saved,
     this.filePath,
     this.locationLabel,
+    this.cancelled = false,
   });
 
   final bool saved;
   final String? filePath;
   final String? locationLabel;
+  final bool cancelled;
 }
 
 String sanitizeDownloadFilename(String raw) {

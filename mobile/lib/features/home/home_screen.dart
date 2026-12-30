@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
-import 'package:staj_yardimcisi/features/home/widgets/announcements_tab_card.dart';
 import 'package:staj_yardimcisi/features/home/widgets/hero_carousel.dart';
 import 'package:staj_yardimcisi/features/home/widgets/quick_hub_fab.dart';
 import 'package:staj_yardimcisi/features/home/widgets/quick_process_section.dart';
 import 'package:staj_yardimcisi/features/home/widgets/rules_highlights_section.dart';
 
-/// ReferansUI yerleşimini takip eden Erciyes Staj Yardımcısı Ana Sayfa ekranı.
+/// Erciyes Staj Yardımcısı Ana Sayfa ekranı.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({
     super.key,
@@ -18,22 +17,17 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).padding.bottom;
+
     return Stack(
       children: [
         RefreshIndicator(
           color: ErciyesColors.navyDeep,
-          onRefresh: () async {
-            await Future<void>.delayed(const Duration(milliseconds: 350));
-          },
+          onRefresh: controller.syncPublicData,
           child: ListView(
-            padding: const EdgeInsets.only(top: 12, bottom: 118),
+            padding: EdgeInsets.only(top: 12, bottom: 176 + bottomInset),
             children: [
               HeroCarousel(onNavigateTab: controller.setTabIndex),
-              const SizedBox(height: 14),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 14),
-                child: AnnouncementsTabCard(),
-              ),
               const SizedBox(height: 14),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -51,7 +45,7 @@ class HomeScreen extends StatelessWidget {
         ),
         Positioned(
           right: 16,
-          bottom: 102,
+          bottom: 102 + bottomInset,
           child: QuickHubFab(onSelectTab: controller.setTabIndex),
         ),
       ],

@@ -5,20 +5,40 @@ import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/status_badge.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
-/// HMAC belge yetkilendirme durumunu gösteren üst bilgi kartı.
+/// Belge yetkilendirme durumunu gösteren üst bilgi kartı.
 class AuthorizationStatusBanner extends StatelessWidget {
   const AuthorizationStatusBanner({
     super.key,
     required this.eligibilityResult,
     required this.onGoToTranscript,
+    this.isAuthorized = false,
+    this.isExpired = false,
+    this.remainingDuration,
+    this.onReEvaluate,
   });
 
   final EligibilityResultModel? eligibilityResult;
   final VoidCallback onGoToTranscript;
+  final bool isAuthorized;
+  final bool isExpired;
+  final Duration? remainingDuration;
+  final VoidCallback? onReEvaluate;
+
+  String _formatRemaining(Duration duration) {
+    final totalSeconds = duration.inSeconds.clamp(0, 86400);
+    final minutes = totalSeconds ~/ 60;
+    final seconds = totalSeconds % 60;
+    if (minutes > 0) {
+      return '$minutes dk ${seconds.toString().padLeft(2, '0')} sn';
+    }
+    return '$seconds sn';
+  }
 
   @override
   Widget build(BuildContext context) {
-    final authorized = eligibilityResult?.documentAuthorized ?? false;
+    final result = eligibilityResult;
+    final authorized = isAuthorized && result != null;
+    final remaining = remainingDuration;
 
     return SectionCard(
       child: Column(
@@ -38,7 +58,9 @@ class AuthorizationStatusBanner extends StatelessWidget {
                 child: Icon(
                   authorized
                       ? Icons.verified_user_rounded
-                      : Icons.lock_outline_rounded,
+                      : (isExpired
+                          ? Icons.timer_off_outlined
+                          : Icons.lock_outline_rounded),
                   color: authorized
                       ? ErciyesColors.eligibleFg
                       : ErciyesColors.reviewFg,
@@ -52,13 +74,17 @@ class AuthorizationStatusBanner extends StatelessWidget {
                     Text(
                       authorized
                           ? 'Belge Üretimi Yetkilendirildi'
-                          : 'Belge Üretimi Yetki Bekliyor',
+                          : (isExpired
+                              ? 'Yetki Süresi Doldu'
+                              : 'Belge Üretimi Yetki Bekliyor'),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     Text(
                       authorized
-                          ? 'Kural ${eligibilityResult!.ruleVersion} · HS256 HMAC aktif · Zero-Retention'
-                          : 'Otomatik form doldurma için Transkript onayı gerekir; Resmî Katalog sekmesinden boş şablon, dilekçe, kılavuz ve raporları girişsiz indirebilirsiniz.',
+                          ? '${result.ruleVersion.isNotEmpty ? 'Kural ${result.ruleVersion} · ' : ''}${remaining != null ? 'Kalan süre: ${_formatRemaining(remaining)} · ' : ''}Belgeniz sunucuda saklanmaz.'
+                          : (isExpired
+                              ? 'Güvenliğiniz için belge üretim yetkisinin süresi doldu. Devam etmek için yeniden değerlendirin.'
+                              : 'Otomatik form doldurma için Transkript onayı gerekir; Resmî Katalog sekmesinden boş şablon, dilekçe, kılavuz ve raporları indirebilirsiniz.'),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -72,7 +98,7 @@ class AuthorizationStatusBanner extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final pid in eligibilityResult!.eligiblePeriodIds)
+                for (final pid in result.eligiblePeriodIds)
                   StatusBadge(
                     label: 'Yetkili Dönem: $pid',
                     foreground: ErciyesColors.eligibleFg,
@@ -80,12 +106,21 @@ class AuthorizationStatusBanner extends StatelessWidget {
                     compact: true,
                   ),
                 const StatusBadge(
-                  label: 'Cache-Control: no-store',
+                  label: 'Belgeniz sunucuda saklanmaz',
                   foreground: ErciyesColors.crestBlue,
                   background: ErciyesColors.infoBg,
                   compact: true,
                 ),
               ],
+            ),
+          ] else if (isExpired && onReEvaluate != null) ...[
+            const SizedBox(height: 12),
+            ErciyesButton(
+              label: 'Yeniden Değerlendir',
+              icon: Icons.refresh_rounded,
+              variant: ErciyesButtonVariant.secondary,
+              compact: true,
+              onPressed: onReEvaluate,
             ),
           ] else ...[
             const SizedBox(height: 12),

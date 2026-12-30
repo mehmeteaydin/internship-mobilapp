@@ -3,21 +3,28 @@ import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/widgets/erciyes_crest.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
-/// ReferansUI üst çubuğunun birebir kurumsal uyarlaması.
+/// Uygulama üst çubuğu.
 class ErciyesAppBar extends StatelessWidget implements PreferredSizeWidget {
   const ErciyesAppBar({
     super.key,
     required this.onMenuTap,
     required this.isAuthorized,
+    this.ruleVersionTag,
   });
 
   final VoidCallback onMenuTap;
   final bool isAuthorized;
+  final String? ruleVersionTag;
 
   @override
   Size get preferredSize => const Size.fromHeight(64);
 
-  void _showZeroRetentionSheet(BuildContext context) {
+  void _showPrivacySheet(BuildContext context) {
+    final versionLabel =
+        ruleVersionTag != null && ruleVersionTag!.trim().isNotEmpty
+            ? 'Güncel kural seti: ${ruleVersionTag!.trim()}. '
+            : '';
+
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: ErciyesColors.surface,
@@ -67,13 +74,13 @@ class ErciyesAppBar extends StatelessWidget implements PreferredSizeWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Zero-Retention Oturum Güvenliği',
+                            'Gizlilik ve Oturum Güvenliği',
                             style: Theme.of(ctx).textTheme.titleMedium,
                           ),
                           Text(
                             isAuthorized
-                                ? 'HMAC Belge Yetkisi Aktif · Anonim Öğrenci Akışı'
-                                : 'Öğrenci Girişi Gerektirmez · RAM Tabanlı İşlem',
+                                ? 'Belge Üretim Yetkisi Aktif'
+                                : 'Öğrenci Girişi Gerektirmez',
                             style: Theme.of(ctx).textTheme.bodySmall,
                           ),
                         ],
@@ -84,16 +91,16 @@ class ErciyesAppBar extends StatelessWidget implements PreferredSizeWidget {
                 const SizedBox(height: 16),
                 const _SecurityBullet(
                   icon: Icons.memory_rounded,
-                  title: 'Disk & Veritabanı Kaydı Yok',
+                  title: 'Belgeniz sunucuda saklanmaz',
                   body:
-                      'Yüklediğiniz e-Devlet veya OBİSİS transkript PDF dosyaları yalnızca bellekte ayrıştırılır ve işlem sonunda bellekten silinir.',
+                      'Yüklediğiniz e-Devlet veya OBİSİS transkript PDF dosyaları diske ve veritabanına kaydedilmez; işlem sonunda temizlenir.',
                 ),
                 const SizedBox(height: 10),
-                const _SecurityBullet(
+                _SecurityBullet(
                   icon: Icons.verified_user_outlined,
-                  title: 'HS256 HMAC Belge Yetkilendirmesi',
+                  title: 'Güvenli Belge Yetkilendirmesi',
                   body:
-                      'Üretilen belgeler yalnızca kural motorundan (v3.1.0) onay almış transkript özetleri için kısa süreli jetonla yetkilendirilir.',
+                      '${versionLabel}Otomatik belge üretimi yalnızca doğrulanmış uygunluk sonuçları için kısa süreli olarak açılır.',
                 ),
                 const SizedBox(height: 18),
                 ErciyesButton(
@@ -110,6 +117,11 @@ class ErciyesAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final subtitleText =
+        ruleVersionTag != null && ruleVersionTag!.trim().isNotEmpty
+            ? 'STAJ YARDIMCISI · ${ruleVersionTag!.trim()}'
+            : 'STAJ YARDIMCISI';
+
     return Material(
       color: ErciyesColors.surface,
       elevation: 0,
@@ -138,11 +150,11 @@ class ErciyesAppBar extends StatelessWidget implements PreferredSizeWidget {
                   const Spacer(),
                   const ErciyesCrest(size: 38),
                   const SizedBox(width: 10),
-                  const Column(
+                  Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
+                      const Text(
                         'ERCİYES ÜNİVERSİTESİ',
                         style: TextStyle(
                           fontSize: 13,
@@ -151,10 +163,10 @@ class ErciyesAppBar extends StatelessWidget implements PreferredSizeWidget {
                           color: ErciyesColors.navyDeep,
                         ),
                       ),
-                      SizedBox(height: 1),
+                      const SizedBox(height: 1),
                       Text(
-                        'STAJ YARDIMCISI · v3.1',
-                        style: TextStyle(
+                        subtitleText,
+                        style: const TextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.9,
@@ -166,8 +178,8 @@ class ErciyesAppBar extends StatelessWidget implements PreferredSizeWidget {
                   const Spacer(),
                   ErciyesIconButton(
                     icon: Icons.verified_user_outlined,
-                    onTap: () => _showZeroRetentionSheet(context),
-                    tooltip: 'Zero-Retention Gizlilik Durumu',
+                    onTap: () => _showPrivacySheet(context),
+                    tooltip: 'Gizlilik Durumu',
                     backgroundColor: ErciyesColors.surfaceSoft,
                     iconColor: isAuthorized
                         ? ErciyesColors.eligibleFg

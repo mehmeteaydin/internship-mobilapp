@@ -111,9 +111,19 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
         key: const ValueKey('step-result'),
         child: EligibilityResultCard(
           result: c.eligibilityResult!,
+          isAuthorized: c.isDocumentAuthorized,
+          isExpired: c.documentAuthorizationExpired,
+          remainingDuration: c.documentAuthorizationRemaining,
           onGoToCalendar: () => c.setTabIndex(1),
           onGoToDocuments: () => c.setTabIndex(3),
           onReEvaluate: () => _goToStep(1),
+          onReEvaluateExpired: () async {
+            final ok = await c.reEvaluateOrPromptUpload();
+            if (!mounted) return;
+            if (!ok && !c.hasTranscriptSession) {
+              _goToStep(0);
+            }
+          },
         ),
       );
     }

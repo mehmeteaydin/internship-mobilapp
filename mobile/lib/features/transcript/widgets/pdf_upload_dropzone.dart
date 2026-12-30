@@ -8,7 +8,7 @@ import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
-/// Gerçek dijital transkript PDF seçici ve Zero-Retention yükleme kartı.
+/// Gerçek dijital transkript PDF seçici kartı.
 class PdfUploadDropzone extends StatefulWidget {
   const PdfUploadDropzone({
     super.key,
@@ -150,13 +150,13 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
                       const SizedBox(height: 10),
                       Text(
                         widget.isAnalyzing
-                            ? 'RAM üzerinde ayrıştırılıyor...'
+                            ? 'Transkriptiniz ayrıştırılıyor...'
                             : 'Dijital Transkript PDF Seç',
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Kamera fotoğrafı veya metin katmanı olmayan taramalar kabul edilmez (Karar 2026/01).',
+                        'Kamera fotoğrafı veya metin katmanı olmayan taramalar kabul edilmez.',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
@@ -227,7 +227,7 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        'Zero-Retention: PDF belgeniz ve yetkilendirme jetonlarınız diske veya veritabanına yazılmaz; yalnızca geçici bellekte (RAM) tutulur.',
+                        'Belgeniz sunucuda saklanmaz. Yüklenen transkript PDF dosyası yalnızca işlem sırasında geçici olarak değerlendirilir.',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,

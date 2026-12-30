@@ -1,84 +1,186 @@
 import 'package:flutter/material.dart';
-import 'package:staj_yardimcisi/core/data/erciyes_mock_data.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
+import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/status_badge.dart';
+import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
-/// v3.1.0 standart uygunluk matrisi, İSG geçerlilik kuralları ve akış özeti.
+/// Canlı sunucudan alınan standart uygunluk matrisi ve aktif istisnalar.
 class RulesMatrixView extends StatelessWidget {
-  const RulesMatrixView({super.key});
+  const RulesMatrixView({
+    super.key,
+    required this.controller,
+  });
+
+  final InternshipFlowController controller;
 
   @override
   Widget build(BuildContext context) {
-    const matrix = ErciyesMockData.standardMatrix;
+    final ruleSet = controller.activeRuleSet;
+
+    if (controller.isSyncingRules && ruleSet == null) {
+      return SectionCard(
+        child: Row(
+          children: [
+            const SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                color: ErciyesColors.crestBlue,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Güncel kural matrisi yükleniyor...',
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (ruleSet == null) {
+      return SectionCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Row(
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  color: ErciyesColors.reviewFg,
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Güncel kural matrisine şu anda ulaşılamıyor. Lütfen bağlantınızı kontrol edip yenileyin.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: ErciyesColors.inkPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ErciyesButton(
+              label: 'Yenile',
+              icon: Icons.refresh_rounded,
+              variant: ErciyesButtonVariant.outline,
+              compact: true,
+              onPressed: controller.refreshActiveRules,
+            ),
+          ],
+        ),
+      );
+    }
+
+    final matrix = ruleSet.standardMatrix;
+    final overrides = ruleSet.periodOverrides;
+    final versionTag = ruleSet.versionTag.trim();
+    final matrixTitle = versionTag.isNotEmpty
+        ? 'Standart Profil Matrisi ($versionTag)'
+        : 'Standart Profil Matrisi';
+    final isg1Years = ruleSet.globalToggles.isg1ValidityAcademicYears;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: ErciyesColors.reviewBg,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: ErciyesColors.reviewFg.withAlpha(70)),
+        if (overrides.isNotEmpty) ...[
+          for (final ov in overrides) ...[
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: ErciyesColors.reviewBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: ErciyesColors.reviewFg.withAlpha(70)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.gavel_rounded, color: ErciyesColors.reviewFg),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Aktif İstisna: ${ov.sourceReference} (${ov.periodId})',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: ErciyesColors.reviewFg,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          ov.reason,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: ErciyesColors.reviewFg,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+        SectionCard(
+          title: matrixTitle,
+          trailing: IconButton(
+            tooltip: 'Kuralları Yenile',
+            visualDensity: VisualDensity.compact,
+            onPressed: controller.isSyncingRules
+                ? null
+                : controller.refreshActiveRules,
+            icon: controller.isSyncingRules
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(
+                    Icons.refresh_rounded,
+                    size: 18,
+                    color: ErciyesColors.crestBlue,
+                  ),
           ),
-          child: const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.gavel_rounded, color: ErciyesColors.reviewFg),
-              SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: matrix.isEmpty
+              ? Text(
+                  'Aktif kural setinde gösterilecek matris satırı bulunmuyor.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              : Column(
                   children: [
-                    Text(
-                      'Aktif İstisna: Komisyon Kararı No: 2026/01',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: ErciyesColors.reviewFg,
-                      ),
-                    ),
-                    SizedBox(height: 3),
-                    Text(
-                      'Yalnızca İSG-1 (YZ 108) geçmiş 2. sınıf yaz stajı (Y2_SUM) başvuruları Komisyon tarafından özel incelemeye alınır.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: ErciyesColors.reviewFg,
-                      ),
-                    ),
+                    for (var i = 0; i < matrix.length; i++) ...[
+                      _MatrixRowCard(row: matrix[i]),
+                      if (i < matrix.length - 1) const SizedBox(height: 10),
+                    ],
                   ],
                 ),
-              ),
-            ],
-          ),
         ),
         const SizedBox(height: 12),
         SectionCard(
-          title: 'Standart Profil Matrisi (v3.1.0)',
-          child: Column(
-            children: [
-              for (var i = 0; i < matrix.length; i++) ...[
-                _MatrixRowCard(row: matrix[i]),
-                if (i < matrix.length - 1) const SizedBox(height: 10),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        const SectionCard(
           title: 'İSG Geçerlilik Politikaları',
           child: Column(
             children: [
               _PolicyTile(
-                title: 'İSG-1 (YZ 108) · 2 Akademik Yıl',
+                title: 'İSG-1 (YZ 108) · $isg1Years Akademik Yıl',
                 body:
                     'Güz döneminde geçilirse aynı akademik yıl sömestrde, Bahar döneminde geçilirse aynı yıl yazında başlar; takip eden akademik yılın yaz sonunda sona erer.',
                 icon: Icons.looks_one_outlined,
               ),
-              SizedBox(height: 10),
-              _PolicyTile(
+              const SizedBox(height: 10),
+              const _PolicyTile(
                 title: 'İSG-2 (YZ 310) · Süresiz (İleriye Dönük)',
                 body:
                     'Geçildiği dönemden sonraki ilk uygun staj döneminden itibaren süresiz geçerlilik sağlar; geriye dönük stajlar için kullanılamaz.',

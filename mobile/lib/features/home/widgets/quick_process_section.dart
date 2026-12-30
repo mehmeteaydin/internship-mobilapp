@@ -49,24 +49,26 @@ class QuickProcessSection extends StatelessWidget {
           ),
         ),
       ),
-      child: SizedBox(
-        height: 158,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          itemCount: steps.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 12),
-          itemBuilder: (context, index) {
-            final step = steps[index];
-            final done = _isStepCompleted(step.stepNumber);
-            return SizedBox(
-              width: 232,
-              child: _ProcessCard(
-                step: step,
-                done: done,
-                onTap: () => controller.setTabIndex(step.targetTabIndex),
-              ),
-            );
-          },
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var index = 0; index < steps.length; index++) ...[
+                SizedBox(
+                  width: 232,
+                  child: _ProcessCard(
+                    step: steps[index],
+                    done: _isStepCompleted(steps[index].stepNumber),
+                    onTap: () =>
+                        controller.setTabIndex(steps[index].targetTabIndex),
+                  ),
+                ),
+                if (index < steps.length - 1) const SizedBox(width: 12),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -117,6 +119,7 @@ class _ProcessCard extends StatelessWidget {
               padding: const EdgeInsets.all(14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Row(
                     children: [
@@ -147,25 +150,30 @@ class _ProcessCard extends StatelessWidget {
                         ),
                     ],
                   ),
-                  const Spacer(),
-                  Text(
-                    step.title,
-                    style: const TextStyle(
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                      color: ErciyesColors.surface,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    step.subtitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      height: 1.35,
-                      color: Color(0xFFDCE6F5),
-                    ),
+                  const SizedBox(height: 18),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        step.title,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                          color: ErciyesColors.surface,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        step.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          height: 1.35,
+                          color: Color(0xFFDCE6F5),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

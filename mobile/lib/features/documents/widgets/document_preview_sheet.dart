@@ -114,7 +114,7 @@ class _DocumentPreviewSheetState extends State<DocumentPreviewSheet> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Belge Hazır (${widget.outputExtension.toUpperCase()})',
+                        'Bilgileri Kontrol Edin (${widget.outputExtension.toUpperCase()})',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
                       Text(
@@ -127,7 +127,7 @@ class _DocumentPreviewSheetState extends State<DocumentPreviewSheet> {
                   ),
                 ),
                 const StatusBadge(
-                  label: 'Zero-Retention',
+                  label: 'Gizli',
                   foreground: ErciyesColors.eligibleFg,
                   background: ErciyesColors.eligibleBg,
                   compact: true,
@@ -174,8 +174,8 @@ class _DocumentPreviewSheetState extends State<DocumentPreviewSheet> {
                   ),
                   const Divider(height: 16),
                   const _PreviewRow(
-                    label: 'Güvenlik Başlığı',
-                    value: 'Cache-Control: no-store · RAM-only',
+                    label: 'Gizlilik',
+                    value: 'Belgeniz sunucuda saklanmaz',
                   ),
                 ],
               ),

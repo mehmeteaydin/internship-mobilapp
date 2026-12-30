@@ -26,6 +26,13 @@ Future<FileSaveResult> saveFileBytes({
   );
 }
 
+Future<bool> openSavedFile({
+  required String filePath,
+  required String contentType,
+}) async {
+  return false;
+}
+
 Future<bool> shareSavedFile({
   required String filePath,
   required String filename,

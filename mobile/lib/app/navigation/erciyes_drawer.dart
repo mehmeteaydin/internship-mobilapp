@@ -27,6 +27,13 @@ class ErciyesDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final versionTag = controller.activeRuleVersionTag;
+    final badgeText = versionTag != null
+        ? 'Aktif Kural Seti: $versionTag · Belgeniz saklanmaz'
+        : 'Belgeniz sunucuda saklanmaz';
+    final matrixTitle =
+        versionTag != null ? 'Kural Matrisi ($versionTag)' : 'Kural Matrisi';
+
     return Drawer(
       backgroundColor: ErciyesColors.surface,
       shape: const RoundedRectangleBorder(
@@ -84,9 +91,9 @@ class ErciyesDrawer extends StatelessWidget {
                     color: const Color(0x22FFFFFF),
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: const Text(
-                    'Aktif Kural Seti: v3.1.0 · Zero-Retention',
-                    style: TextStyle(
+                  child: Text(
+                    badgeText,
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: ErciyesColors.surface,
@@ -102,7 +109,7 @@ class ErciyesDrawer extends StatelessWidget {
               children: [
                 _DrawerTile(
                   icon: Icons.home_rounded,
-                  title: 'Ana Sayfa & Duyurular',
+                  title: 'Ana Sayfa',
                   selected: controller.tabIndex == 2,
                   onTap: () => _navigateToTab(context, 2),
                 ),
@@ -126,7 +133,7 @@ class ErciyesDrawer extends StatelessWidget {
                 ),
                 _DrawerTile(
                   icon: Icons.forum_rounded,
-                  title: 'Staj Mevzuat Asistanı (RAG)',
+                  title: 'Staj Mevzuat Asistanı',
                   selected: controller.tabIndex == 4 &&
                       controller.assistantSegmentIndex == 0,
                   onTap: () {
@@ -136,7 +143,7 @@ class ErciyesDrawer extends StatelessWidget {
                 ),
                 _DrawerTile(
                   icon: Icons.account_tree_rounded,
-                  title: 'Kural Matrisi ve Akış (v3.1)',
+                  title: matrixTitle,
                   selected: controller.tabIndex == 4 &&
                       controller.assistantSegmentIndex == 1,
                   onTap: () => _navigateToMatrix(context),

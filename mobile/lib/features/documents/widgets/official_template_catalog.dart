@@ -134,6 +134,7 @@ class _OfficialTemplateCatalogState extends State<OfficialTemplateCatalog> {
             _CatalogTemplateCard(
               template: filtered[i],
               isDownloading: widget.downloadingTemplateId == filtered[i].id,
+              isOnline: widget.syncedFromBackend,
               onDownload: () => widget.onDownload(filtered[i]),
               onFill: filtered[i].isFillable
                   ? () => widget.onFillTemplate(filtered[i])
@@ -193,12 +194,14 @@ class _CatalogTemplateCard extends StatelessWidget {
   const _CatalogTemplateCard({
     required this.template,
     required this.isDownloading,
+    required this.isOnline,
     required this.onDownload,
     this.onFill,
   });
 
   final DocumentTemplateOption template;
   final bool isDownloading;
+  final bool isOnline;
   final VoidCallback onDownload;
   final VoidCallback? onFill;
 
@@ -206,7 +209,7 @@ class _CatalogTemplateCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isPdf = template.fileFormat == TemplateFileFormat.pdf;
     final fillabilityText = template.supportsPdfOverlay
-        ? 'PDF Overlay (${template.placeholdersCount} alan)'
+        ? 'Doğrudan PDF (${template.placeholdersCount} alan)'
         : template.isFillable
             ? 'Doldurulabilir (${template.placeholdersCount} alan)'
             : 'Statik Resmî Belge';
@@ -271,6 +274,17 @@ class _CatalogTemplateCard extends StatelessWidget {
             template.description,
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          if (!isOnline) ...[
+            const SizedBox(height: 8),
+            const Text(
+              'İndirmek için sunucu bağlantısı gerekir.',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: ErciyesColors.reviewFg,
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [
@@ -283,7 +297,7 @@ class _CatalogTemplateCard extends StatelessWidget {
                       : ErciyesButtonVariant.primary,
                   compact: true,
                   isLoading: isDownloading,
-                  onPressed: onDownload,
+                  onPressed: isOnline ? onDownload : null,
                 ),
               ),
               if (onFill != null) ...[
