@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
+import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/smooth_tab_bar.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
@@ -13,18 +14,15 @@ import 'package:staj_yardimcisi/features/documents/widgets/template_selector_car
 
 /// Yetkili öğrenci staj belgesi üretici ve 15 resmî Erciyes şablon kataloğu ekranı.
 class DocumentsScreen extends StatefulWidget {
-  const DocumentsScreen({
-    super.key,
-    required this.controller,
-  });
+  const DocumentsScreen({super.key, required this.controller});
 
   final InternshipFlowController controller;
 
   @override
-  State<DocumentsScreen> createState() => _DocumentsScreenState();
+  State<DocumentsScreen> createState() => DocumentsScreenState();
 }
 
-class _DocumentsScreenState extends State<DocumentsScreen> {
+class DocumentsScreenState extends State<DocumentsScreen> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   bool _isGenerating = false;
   String? _downloadingTemplateId;
@@ -67,7 +65,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     _studentAddressCtrl = TextEditingController(text: d.studentAddress);
 
     _companyNameCtrl = TextEditingController(text: d.companyName);
-    _companyActivityAreaCtrl = TextEditingController(text: d.companyActivityArea);
+    _companyActivityAreaCtrl = TextEditingController(
+      text: d.companyActivityArea,
+    );
     _companyPhoneCtrl = TextEditingController(text: d.companyPhone);
     _companyEmailCtrl = TextEditingController(text: d.companyEmail);
     _companyAddressCtrl = TextEditingController(text: d.companyAddress);
@@ -77,48 +77,65 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     _supervisorPhoneCtrl = TextEditingController(text: d.supervisorPhone);
     _supervisorEmailCtrl = TextEditingController(text: d.supervisorEmail);
 
-    _prevInternship1CompanyCtrl =
-        TextEditingController(text: d.prevInternship1Company);
-    _prevInternship1DaysCtrl =
-        TextEditingController(text: d.prevInternship1Days);
-    _prevInternship2CompanyCtrl =
-        TextEditingController(text: d.prevInternship2Company);
-    _prevInternship2DaysCtrl =
-        TextEditingController(text: d.prevInternship2Days);
+    _prevInternship1CompanyCtrl = TextEditingController(
+      text: d.prevInternship1Company,
+    );
+    _prevInternship1DaysCtrl = TextEditingController(
+      text: d.prevInternship1Days,
+    );
+    _prevInternship2CompanyCtrl = TextEditingController(
+      text: d.prevInternship2Company,
+    );
+    _prevInternship2DaysCtrl = TextEditingController(
+      text: d.prevInternship2Days,
+    );
 
     _bindDraftSync();
     widget.controller.addListener(_handleControllerChanged);
   }
 
   void _bindDraftSync() {
-    _studentNameCtrl.addListener(() => _draft.studentName = _studentNameCtrl.text);
+    _studentNameCtrl.addListener(
+      () => _draft.studentName = _studentNameCtrl.text,
+    );
     _studentNoCtrl.addListener(() => _draft.studentNo = _studentNoCtrl.text);
-    _academicYearCtrl
-        .addListener(() => _draft.academicYear = _academicYearCtrl.text);
+    _academicYearCtrl.addListener(
+      () => _draft.academicYear = _academicYearCtrl.text,
+    );
     _phoneCtrl.addListener(() => _draft.phone = _phoneCtrl.text);
     _emailCtrl.addListener(() => _draft.email = _emailCtrl.text);
-    _studentAddressCtrl
-        .addListener(() => _draft.studentAddress = _studentAddressCtrl.text);
+    _studentAddressCtrl.addListener(
+      () => _draft.studentAddress = _studentAddressCtrl.text,
+    );
 
-    _companyNameCtrl.addListener(() => _draft.companyName = _companyNameCtrl.text);
+    _companyNameCtrl.addListener(
+      () => _draft.companyName = _companyNameCtrl.text,
+    );
     _companyActivityAreaCtrl.addListener(
       () => _draft.companyActivityArea = _companyActivityAreaCtrl.text,
     );
-    _companyPhoneCtrl
-        .addListener(() => _draft.companyPhone = _companyPhoneCtrl.text);
-    _companyEmailCtrl
-        .addListener(() => _draft.companyEmail = _companyEmailCtrl.text);
-    _companyAddressCtrl
-        .addListener(() => _draft.companyAddress = _companyAddressCtrl.text);
+    _companyPhoneCtrl.addListener(
+      () => _draft.companyPhone = _companyPhoneCtrl.text,
+    );
+    _companyEmailCtrl.addListener(
+      () => _draft.companyEmail = _companyEmailCtrl.text,
+    );
+    _companyAddressCtrl.addListener(
+      () => _draft.companyAddress = _companyAddressCtrl.text,
+    );
 
-    _supervisorNameCtrl
-        .addListener(() => _draft.supervisorName = _supervisorNameCtrl.text);
-    _supervisorTitleCtrl
-        .addListener(() => _draft.supervisorTitle = _supervisorTitleCtrl.text);
-    _supervisorPhoneCtrl
-        .addListener(() => _draft.supervisorPhone = _supervisorPhoneCtrl.text);
-    _supervisorEmailCtrl
-        .addListener(() => _draft.supervisorEmail = _supervisorEmailCtrl.text);
+    _supervisorNameCtrl.addListener(
+      () => _draft.supervisorName = _supervisorNameCtrl.text,
+    );
+    _supervisorTitleCtrl.addListener(
+      () => _draft.supervisorTitle = _supervisorTitleCtrl.text,
+    );
+    _supervisorPhoneCtrl.addListener(
+      () => _draft.supervisorPhone = _supervisorPhoneCtrl.text,
+    );
+    _supervisorEmailCtrl.addListener(
+      () => _draft.supervisorEmail = _supervisorEmailCtrl.text,
+    );
 
     _prevInternship1CompanyCtrl.addListener(
       () => _draft.prevInternship1Company = _prevInternship1CompanyCtrl.text,
@@ -173,7 +190,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   List<AcademicPeriodModel> _eligiblePeriods() {
-    final eligibleIds = widget.controller.eligibilityResult?.eligiblePeriodIds;
+    final eligibleIds =
+        widget.controller.eligibilityResult?.selectablePeriodIds;
     if (eligibleIds == null || eligibleIds.isEmpty) return const [];
     return widget.controller.academicPeriods
         .where((p) => eligibleIds.contains(p.id))
@@ -208,7 +226,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       'output_format': outputExtension,
       'student_name': _studentNameCtrl.text.trim(),
       'student_no': _studentNoCtrl.text.trim(),
-      if (resolvedAcademicYear.isNotEmpty) 'academic_year': resolvedAcademicYear,
+      if (resolvedAcademicYear.isNotEmpty)
+        'academic_year': resolvedAcademicYear,
       'phone': _phoneCtrl.text.trim(),
       'email': _emailCtrl.text.trim(),
       'address': _studentAddressCtrl.text.trim(),
@@ -321,6 +340,45 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     return fillableTemplates.first;
   }
 
+  bool validateAndReveal() {
+    final valid = _formKey.currentState?.validate() ?? true;
+    if (!valid) _revealInvalidFields();
+    return valid;
+  }
+
+  /// Hatalı alan içeren kapalı bölümleri açar ve ilk hatalı alana kaydırır.
+  void _revealInvalidFields() {
+    final formContext = _formKey.currentContext;
+    if (formContext == null) return;
+    final invalid = <FormFieldState<Object?>>[];
+    void visit(Element element) {
+      if (element is StatefulElement) {
+        final state = element.state;
+        if (state is FormFieldState<Object?> && state.hasError) {
+          invalid.add(state);
+        }
+      }
+      element.visitChildren(visit);
+    }
+
+    formContext.visitChildElements(visit);
+    if (invalid.isEmpty) return;
+    for (final field in invalid) {
+      field.context
+          .findAncestorStateOfType<SmoothExpandableCardState>()
+          ?.expand();
+    }
+    Future<void>.delayed(ErciyesMotion.normal, () {
+      final target = invalid.first;
+      if (!mounted || !target.mounted) return;
+      Scrollable.ensureVisible(
+        target.context,
+        alignment: 0.2,
+        duration: ErciyesMotion.normal,
+      );
+    });
+  }
+
   Future<void> _handleGenerate(
     DocumentTemplateOption selectedTemplate,
     String? periodId,
@@ -348,8 +406,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
       return;
     }
 
-    final formState = _formKey.currentState;
-    if (formState != null && !formState.validate()) {
+    if (!validateAndReveal()) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(
@@ -422,9 +479,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
         calc != null ? _formatDate(calc.effectiveStartDate) : 'Hesaplanmadı';
     final endText = calc != null ? _formatDate(calc.endDate) : 'Hesaplanmadı';
     final workDaysText = calc != null ? '${calc.countedWorkDays}' : '—';
-    final modeText = calc != null
-        ? (calc.workdayMode == 6 ? '6 Gün' : '5 Gün')
-        : '—';
+    final modeText =
+        calc != null ? (calc.workdayMode == 6 ? '6 Gün' : '5 Gün') : '—';
     final applicationDateText = _formatDate(DateTime.now());
     final savedOutcome = _lastDownloadedOutcome;
 
@@ -438,6 +494,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             eligibilityResult: widget.controller.eligibilityResult,
             isAuthorized: widget.controller.isDocumentAuthorized,
             isExpired: widget.controller.documentAuthorizationExpired,
+            isRulesChanged: widget.controller.documentRulesChanged,
             remainingDuration: widget.controller.documentAuthorizationRemaining,
             onGoToTranscript: () => widget.controller.setTabIndex(0),
             onReEvaluate: () => widget.controller.reEvaluateOrPromptUpload(),
@@ -446,7 +503,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             const SizedBox(height: 12),
             _SavedFileActionCard(
               outcome: savedOutcome,
-              onOpen: () => widget.controller.openDownloadedOutcome(savedOutcome),
+              onOpen: () =>
+                  widget.controller.openDownloadedOutcome(savedOutcome),
               onShare: () =>
                   widget.controller.shareDownloadedOutcome(savedOutcome),
               onDismiss: () => setState(() => _lastDownloadedOutcome = null),

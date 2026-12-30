@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
+import 'package:staj_yardimcisi/core/widgets/remaining_time_text.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/status_badge.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
@@ -17,33 +18,22 @@ class EligibilityResultCard extends StatelessWidget {
     required this.onReEvaluate,
     required this.onReEvaluateExpired,
     this.remainingDuration,
+    this.isRulesChanged = false,
   });
 
   final EligibilityResultModel result;
   final bool isAuthorized;
   final bool isExpired;
   final Duration? remainingDuration;
+  final bool isRulesChanged;
   final VoidCallback onGoToCalendar;
   final VoidCallback onGoToDocuments;
   final VoidCallback onReEvaluate;
   final VoidCallback onReEvaluateExpired;
 
-  String _formatRemaining(Duration duration) {
-    final totalSeconds = duration.inSeconds.clamp(0, 86400);
-    final minutes = totalSeconds ~/ 60;
-    final seconds = totalSeconds % 60;
-    if (minutes > 0) {
-      return '$minutes dk ${seconds.toString().padLeft(2, '0')} sn';
-    }
-    return '$seconds sn';
-  }
-
   @override
   Widget build(BuildContext context) {
     final remaining = remainingDuration;
-    final remainingText = remaining != null
-        ? 'Yetki kalan süresi: ${_formatRemaining(remaining)}. Belge Üretici ekranına geçebilirsiniz.'
-        : 'Belge Üretici ekranına geçebilirsiniz.';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -126,7 +116,9 @@ class EligibilityResultCard extends StatelessWidget {
                                 isAuthorized
                                     ? 'Belge Üretimi Yetkilendirildi'
                                     : (isExpired
-                                        ? 'Belge Üretim Yetkisinin Süresi Doldu'
+                                        ? (isRulesChanged
+                                            ? 'Staj Kuralları Güncellendi'
+                                            : 'Belge Üretim Yetkisinin Süresi Doldu')
                                         : 'Otomatik Belge Üretimi Kapalı'),
                                 style: TextStyle(
                                   fontSize: 13,
@@ -139,15 +131,21 @@ class EligibilityResultCard extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              Text(
-                                isAuthorized
-                                    ? remainingText
-                                    : (isExpired
-                                        ? 'Belge üretebilmek için uygunluk değerlendirmenizi yenileyin.'
-                                        : (result.commissionGuidance ??
-                                            'Yalnızca doğrulanmış uygun dönemler için otomatik belge üretilebilir. Koşullu, inceleme gerektiren veya elle değiştirilen sonuçlar için Bölüm Staj Komisyonuna başvurun.')),
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
+                              if (isAuthorized && remaining != null)
+                                RemainingTimeText(
+                                  remaining: remaining,
+                                  builder: (time) =>
+                                      'Kalan süre: $time. Belge Üretici ekranına geçebilirsiniz.',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                )
+                              else
+                                Text(
+                                  isExpired
+                                      ? 'Belge üretebilmek için uygunluk değerlendirmenizi yenileyin.'
+                                      : (result.commissionGuidance ??
+                                          'Yalnızca doğrulanmış uygun dönemler için otomatik belge üretilebilir. Koşullu, inceleme gerektiren veya elle değiştirilen sonuçlar için Bölüm Staj Komisyonuna başvurun.'),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
                             ],
                           ),
                         ),
@@ -306,7 +304,7 @@ class _PeriodEvaluationTile extends StatelessWidget {
           Row(
             children: [
               Text(
-                '${item.academicYearIndex}. Sınıf $typeLabel (${item.periodId})',
+                '${item.academicYearIndex}. Sınıf $typeLabel',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
               const Spacer(),
@@ -314,10 +312,7 @@ class _PeriodEvaluationTile extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            item.reason,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+          Text(item.reason, style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: 6),
           Row(
             children: [
@@ -331,12 +326,12 @@ class _PeriodEvaluationTile extends StatelessWidget {
               ),
               if (item.overriddenBy != null) ...[
                 const SizedBox(width: 10),
-                Expanded(
+                const Expanded(
                   child: Text(
-                    item.overriddenBy!,
+                    'Komisyon istisnası',
                     textAlign: TextAlign.end,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: ErciyesColors.reviewFg,

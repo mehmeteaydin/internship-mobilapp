@@ -404,7 +404,10 @@ class DocumentFormSections extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: _ReadonlyMeta(label: 'Başlangıç', value: startDateText),
+                  child: _ReadonlyMeta(
+                    label: 'Başlangıç',
+                    value: startDateText,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -671,7 +674,7 @@ class DocumentFormSections extends StatelessWidget {
       const SizedBox(height: 10),
       SmoothExpandableCard(
         title: '3. Başvuru Kontrol Listesi (5 Madde)',
-        subtitle: 'Erciyes Başvuru Kontrol Formu kutucukları',
+        subtitle: 'İşaretledikleriniz resmî Kontrol Formu’na aynen yazılır',
         icon: Icons.checklist_rounded,
         initiallyExpanded: true,
         child: Column(
@@ -682,7 +685,7 @@ class DocumentFormSections extends StatelessWidget {
               value: docsCompleted,
               onChanged: (v) => onToggleDocsCompleted(v ?? false),
               title: Text(
-                'Başvuru ve SGK evrakları eksiksiz dolduruldu',
+                'Bölüm staj ilkelerinde “Staj Öncesi Yapılacak İşlemler” başlığı altında belirtilen başvuru belgelerini tamamladım.',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
@@ -692,7 +695,7 @@ class DocumentFormSections extends StatelessWidget {
               value: companyAgreement,
               onChanged: (v) => onToggleCompanyAgreement(v ?? false),
               title: Text(
-                'Kurum kabul onayı ve kaşesi hazırlandı',
+                'Başvuru bilgilerime uygun olarak staj yapmak üzere ilgili işyeri ile anlaşmış bulunmaktayım.',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
@@ -702,7 +705,7 @@ class DocumentFormSections extends StatelessWidget {
               value: engineerPresent,
               onChanged: (v) => onToggleEngineerPresent(v ?? false),
               title: Text(
-                'İşletmede lisans mezunu mühendis görevlendirmesi var',
+                'Staj başvurusu yaptığım işyerinde staj ilkelerinde belirtilen mühendislerden en az biri bulunmaktadır.',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
@@ -712,7 +715,7 @@ class DocumentFormSections extends StatelessWidget {
               value: rejectedResubmission,
               onChanged: (v) => onToggleRejectedResubmission(v ?? false),
               title: Text(
-                'Önceki reddedilen stajın yeniden başvurusu',
+                'Başvuruyu daha önce 20 veya 10 gün reddedilen bir staj için yapıyorum.',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
@@ -722,7 +725,7 @@ class DocumentFormSections extends StatelessWidget {
               value: sameCompanyApproval,
               onChanged: (v) => onToggleSameCompanyApproval(v ?? false),
               title: Text(
-                'Aynı kurumda ikinci staj için ek onay belgesi eklendi',
+                'Aynı yerde staj yapmak için komisyondan onay aldım, ilgili dilekçeyi ve onay belgesini başvuru belgelerime ekledim.',
                 style: Theme.of(context).textTheme.titleSmall,
               ),
             ),
@@ -734,10 +737,7 @@ class DocumentFormSections extends StatelessWidget {
 }
 
 class _ReadonlyMeta extends StatelessWidget {
-  const _ReadonlyMeta({
-    required this.label,
-    required this.value,
-  });
+  const _ReadonlyMeta({required this.label, required this.value});
 
   final String label;
   final String value;

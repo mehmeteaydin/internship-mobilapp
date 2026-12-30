@@ -277,8 +277,7 @@ class CourseSnapshotModel {
           (json['passed_academic_year_index'] as num?)?.toInt(),
       passedTerm: CourseTerm.fromApiValue(json['passed_term'] as String?),
       termLabel: json['term_label'] as String?,
-      confidence:
-          ConfidenceLevel.fromApiValue(json['confidence'] as String?),
+      confidence: ConfidenceLevel.fromApiValue(json['confidence'] as String?),
       retakeDetected: json['retake_detected'] as bool? ?? false,
       retakeNote: json['retake_note'] as String?,
     );
@@ -418,8 +417,9 @@ class TranscriptAnalyzeResultModel {
 
     return TranscriptAnalyzeResultModel(
       fileName: fileName,
-      sourceFormat:
-          TranscriptSourceFormat.fromApiValue(json['source_format'] as String?),
+      sourceFormat: TranscriptSourceFormat.fromApiValue(
+        json['source_format'] as String?,
+      ),
       parserSnapshot: TranscriptSnapshotModel.fromJson(rawSnapshot),
       rawParserSnapshotJson: rawSnapshot,
       analysisHash: json['analysis_hash'] as String? ?? '',
@@ -444,6 +444,14 @@ class TranscriptAnalyzeResultModel {
   final bool requiresStudentConfirmation;
   final List<String> lowConfidenceFields;
   final List<String> warnings;
+}
+
+/// `Y3_SUM` gibi dönem kodlarını öğrencinin anlayacağı ada çevirir.
+String periodDisplayName(String periodId) {
+  final match = RegExp(r'^Y(\d+)_(SEM|SUM)$').firstMatch(periodId.trim());
+  if (match == null) return periodId;
+  final type = match.group(2) == 'SEM' ? 'Sömestr' : 'Yaz';
+  return '${match.group(1)}. Sınıf $type';
 }
 
 class PeriodEvaluationModel {
@@ -499,10 +507,12 @@ class EligibilityResultModel {
     this.documentTokenExpiresInSeconds,
     this.assumptions = const [],
     this.commissionGuidance,
-  });
+    List<String>? documentPeriodIds,
+  }) : documentPeriodIds = documentPeriodIds ?? eligiblePeriodIds;
 
   factory EligibilityResultModel.fromJson(Map<String, dynamic> json) {
-    final rawProfile = (json['active_profile'] as String? ?? 'NONE').trim().toUpperCase();
+    final rawProfile =
+        (json['active_profile'] as String? ?? 'NONE').trim().toUpperCase();
     final modifiedRaw = json['modified_fields'] as List<dynamic>? ?? const [];
     final eligibleIdsRaw =
         json['eligible_period_ids'] as List<dynamic>? ?? const [];
@@ -513,8 +523,9 @@ class EligibilityResultModel {
     return EligibilityResultModel(
       ruleSetId: json['rule_set_id'] as String?,
       ruleVersion: json['rule_version'] as String? ?? '',
-      overallStatus:
-          EligibilityStatus.fromApiValue(json['overall_status'] as String?),
+      overallStatus: EligibilityStatus.fromApiValue(
+        json['overall_status'] as String?,
+      ),
       activeProfile: rawProfile,
       activeProfileLabel: _profileLabel(rawProfile),
       studentConfirmed: json['student_confirmed'] as bool? ?? false,
@@ -535,8 +546,18 @@ class EligibilityResultModel {
       informationalLimitsNote:
           json['informational_limits_note'] as String? ?? '',
       commissionGuidance: json['commission_guidance'] as String?,
+      documentPeriodIds: (json['document_period_ids'] as List<dynamic>?)
+          ?.map((e) => e.toString())
+          .toList(),
     );
   }
+
+  /// Şu an resmî belge üretilebilen dönemler (uygun dönemlerin alt kümesi).
+  final List<String> documentPeriodIds;
+
+  /// Tarih ve belge seçimlerinde gösterilecek dönemler.
+  List<String> get selectablePeriodIds =>
+      documentPeriodIds.isNotEmpty ? documentPeriodIds : eligiblePeriodIds;
 
   static String _profileLabel(String profile) {
     switch (profile) {
@@ -589,7 +610,8 @@ class AcademicPeriodModel {
   });
 
   factory AcademicPeriodModel.fromJson(Map<String, dynamic> json) {
-    final rawType = (json['period_type'] as String? ?? 'SUM').trim().toUpperCase();
+    final rawType =
+        (json['period_type'] as String? ?? 'SUM').trim().toUpperCase();
     return AcademicPeriodModel(
       id: json['id'] as String,
       academicYear: json['academic_year'] as String,
@@ -597,7 +619,9 @@ class AcademicPeriodModel {
       periodType: rawType == 'SEM' ? PeriodType.sem : PeriodType.sum,
       startDate: DateTime.parse(json['start_date'] as String),
       endDate: DateTime.parse(json['end_date'] as String),
-      internshipStartDate: DateTime.parse(json['internship_start_date'] as String),
+      internshipStartDate: DateTime.parse(
+        json['internship_start_date'] as String,
+      ),
       internshipEndDate: DateTime.parse(json['internship_end_date'] as String),
     );
   }
@@ -629,9 +653,8 @@ class CalendarHolidayModel {
   });
 
   factory CalendarHolidayModel.fromJson(Map<String, dynamic> json) {
-    final rawDayType = (json['day_type'] as String? ?? 'PUBLIC_HOLIDAY')
-        .trim()
-        .toUpperCase();
+    final rawDayType =
+        (json['day_type'] as String? ?? 'PUBLIC_HOLIDAY').trim().toUpperCase();
     final DayType parsedDayType;
     switch (rawDayType) {
       case 'RELIGIOUS_HOLIDAY':
@@ -723,7 +746,9 @@ class DateCalculationResultModel {
     final warningsRaw = json['warnings'] as List<dynamic>? ?? const [];
     return DateCalculationResultModel(
       startDate: DateTime.parse(json['start_date'] as String),
-      effectiveStartDate: DateTime.parse(json['effective_start_date'] as String),
+      effectiveStartDate: DateTime.parse(
+        json['effective_start_date'] as String,
+      ),
       endDate: DateTime.parse(json['end_date'] as String),
       targetWorkDays: (json['target_work_days'] as num).toInt(),
       countedWorkDays: (json['counted_work_days'] as num).toInt(),
@@ -824,12 +849,13 @@ class DocumentTemplateOption {
 
   int get placeholdersCount => placeholders.length;
 
-  String get versionLabel =>
-      version.startsWith('v') ? version : 'v$version';
+  String get versionLabel => version.startsWith('v') ? version : 'v$version';
 
   String get formatLabel {
     if (supportsPdfOverlay) return 'PDF Overlay';
-    if (isFillable && fileFormat == TemplateFileFormat.docx) return 'DOCX / PDF';
+    if (isFillable && fileFormat == TemplateFileFormat.docx) {
+      return 'DOCX / PDF';
+    }
     return fileFormat == TemplateFileFormat.pdf ? 'PDF' : 'DOCX';
   }
 
@@ -976,7 +1002,8 @@ class PeriodOverrideModel {
   });
 
   factory PeriodOverrideModel.fromJson(Map<String, dynamic> json) {
-    final rawType = (json['period_type'] as String? ?? 'SUM').trim().toUpperCase();
+    final rawType =
+        (json['period_type'] as String? ?? 'SUM').trim().toUpperCase();
     return PeriodOverrideModel(
       overrideId: json['override_id'] as String? ?? '',
       profileScope: json['profile_scope'] as String? ?? 'ALL',
@@ -1021,8 +1048,9 @@ class RuleMatrixRowModel {
     return RuleMatrixRowModel(
       profileId: json['profile_id'] as String? ?? '',
       profileLabel: json['profile_label'] as String? ?? '',
-      overallStatus:
-          EligibilityStatus.fromApiValue(json['overall_status'] as String?),
+      overallStatus: EligibilityStatus.fromApiValue(
+        json['overall_status'] as String?,
+      ),
       periods: periodsRaw.map((item) {
         final map = item as Map<String, dynamic>;
         final periodId = map['period_id'] as String? ?? '';
@@ -1070,12 +1098,12 @@ class ActiveRuleSetModel {
   });
 
   factory ActiveRuleSetModel.fromJson(Map<String, dynamic> json) {
-    final config =
-        (json['config_json'] as Map<String, dynamic>?) ?? const <String, dynamic>{};
-    final togglesJson =
-        (config['global_toggles'] as Map<String, dynamic>?) ??
-            const <String, dynamic>{};
-    final overridesRaw = config['period_overrides'] as List<dynamic>? ?? const [];
+    final config = (json['config_json'] as Map<String, dynamic>?) ??
+        const <String, dynamic>{};
+    final togglesJson = (config['global_toggles'] as Map<String, dynamic>?) ??
+        const <String, dynamic>{};
+    final overridesRaw =
+        config['period_overrides'] as List<dynamic>? ?? const [];
     final matrixRaw = json['standard_matrix'] as List<dynamic>? ?? const [];
 
     return ActiveRuleSetModel(
