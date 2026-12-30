@@ -13,6 +13,7 @@ import {
   type PeriodOverride,
   type RuleConfigV31,
 } from "./schema";
+import { periodLabel, statusLabel } from "@/lib/labels";
 
 const LazyFlowchartCanvas = lazy(() =>
   import("@/features/flowchart-viewer/FlowchartViewerPage").then((m) => ({
@@ -385,7 +386,7 @@ export function RuleMatrixPage({
                       <Badge variant="info">{ov.profile_scope}</Badge>
                     </td>
                     <td className="py-2 pr-3 font-medium">
-                      Y{ov.academic_year_index}_{ov.period_type}
+                      {periodLabel(`Y${ov.academic_year_index}_${ov.period_type}`)}
                     </td>
                     <td className="py-2 pr-3">
                       <Badge
@@ -397,7 +398,7 @@ export function RuleMatrixPage({
                               : "warning"
                         }
                       >
-                        {ov.status}
+                        {statusLabel(ov.status)}
                       </Badge>
                     </td>
                     <td className="py-2 pr-3 text-xs">
@@ -585,9 +586,9 @@ export function RuleMatrixPage({
                   })
                 }
               >
-                <option value="ELIGIBLE">ELIGIBLE</option>
-                <option value="NOT_ELIGIBLE">NOT_ELIGIBLE</option>
-                <option value="REVIEW_REQUIRED">REVIEW_REQUIRED</option>
+                <option value="ELIGIBLE">Uygun</option>
+                <option value="NOT_ELIGIBLE">Uygun değil</option>
+                <option value="REVIEW_REQUIRED">Komisyon incelemesi</option>
               </Select>
             </div>
             <div>

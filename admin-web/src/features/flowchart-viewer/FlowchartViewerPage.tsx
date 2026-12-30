@@ -66,13 +66,13 @@ export function FlowchartCanvas({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-red-600 bg-red-100" /> Yasak (`NOT_ELIGIBLE`)
+            <span className="h-3 w-3 rounded border border-red-600 bg-red-100" /> Uygun değil
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-amber-600 bg-amber-100" /> Özel / İnceleme (`REVIEW`)
+            <span className="h-3 w-3 rounded border border-amber-600 bg-amber-100" /> Özel / Komisyon incelemesi
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-3 w-3 rounded border border-emerald-600 bg-emerald-100" /> Uygun (`ELIGIBLE`)
+            <span className="h-3 w-3 rounded border border-emerald-600 bg-emerald-100" /> Uygun
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-3 w-3 rounded border border-blue-600 bg-blue-100" /> Karar Düğümü
