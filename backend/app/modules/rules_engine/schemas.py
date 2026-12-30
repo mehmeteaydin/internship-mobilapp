@@ -284,7 +284,7 @@ class RuleSetDraftPatchRequest(BaseModel):
 
 class RuleSetPublishRequest(BaseModel):
     approved_by: str = Field(min_length=2, max_length=255)
-    lock_version: int | None = Field(default=None, ge=1)
+    lock_version: int = Field(ge=1)
 
 
 class CourseAliasCreateRequest(BaseModel):

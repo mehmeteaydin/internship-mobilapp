@@ -274,7 +274,7 @@ async def test_calculate_dates_endpoint_uses_db_holidays_period_window_and_rule_
     await ac.post(
         f"/api/v1/admin/rules/{r1_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Komisyon"},
+        json={"approved_by": "Komisyon", "lock_version": 1},
     )
 
     # 1) 5-day week excludes 2027-07-15 -> ends Monday 2027-07-19
@@ -319,7 +319,7 @@ async def test_calculate_dates_endpoint_uses_db_holidays_period_window_and_rule_
     await ac.post(
         f"/api/v1/admin/rules/{r2_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Komisyon"},
+        json={"approved_by": "Komisyon", "lock_version": 1},
     )
 
     calc2 = await ac.post(

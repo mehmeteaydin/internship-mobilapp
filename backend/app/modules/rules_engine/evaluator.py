@@ -4,13 +4,6 @@ import re
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
-
-
-def istanbul_today() -> date:
-    """Return today's calendar date in Europe/Istanbul."""
-    return datetime.now(ISTANBUL_TZ).date()
-
 from app.modules.rules_engine.schemas import (
     ActiveProfile,
     CourseTerm,
@@ -24,6 +17,14 @@ from app.modules.rules_engine.schemas import (
     RuleConfigV31,
     StudentEligibilityInput,
 )
+
+ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def istanbul_today() -> date:
+    """Return today's calendar date in Europe/Istanbul."""
+    return datetime.now(ISTANBUL_TZ).date()
+
 
 _PERIOD_ID_RE = re.compile(r"^Y([1-9]\d*)_(SEM|SUM)$")
 
@@ -358,7 +359,7 @@ def evaluate_eligibility(
                 base_reason = (
                     "Koşullu simülasyon: İSG 2 geçilirse süresiz uygun (resmî belge üretilemez)."
                     if is_conditional
-                    else "İSG 2 geçiş sonrası ilk uygun dönemden itibaren süresiz uygundur (retroactive=false)."
+                    else "İSG 2 geçiş sonrası ilk uygun dönemden itibaren süresiz uygundur; geriye dönük staj açılamaz."
                 )
             else:
                 base_reason = "İSG 2 geçişi öncesi dönem; geriye dönük staj açılamaz."
@@ -406,7 +407,7 @@ def evaluate_eligibility(
                         period_type=period_type,
                         status=override.status,
                         max_count_info=eff_max,
-                        reason=f"Override ({override.override_id}): {override.reason}",
+                        reason=f"Komisyon kararı: {override.reason}",
                         overridden_by=override.override_id,
                     )
                 )

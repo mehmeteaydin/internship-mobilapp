@@ -23,6 +23,7 @@ from app.modules.admin_auth.schemas import (
     RefreshResponse,
 )
 from app.modules.admin_auth.service import AdminAuthService
+from app.modules.rules_engine.evaluator import ISTANBUL_TZ
 
 auth_router = APIRouter(prefix="/api/v1/admin/auth", tags=["admin-auth"])
 audit_router = APIRouter(prefix="/api/v1/admin/audit-logs", tags=["admin-audit"])
@@ -150,10 +151,10 @@ async def list_audit_logs(
     if entity_type is not None and entity_type.strip():
         filters.append(AuditLog.entity_type == entity_type.strip())
     if from_date is not None:
-        start_dt = datetime.combine(from_date, time.min, tzinfo=timezone.utc)
+        start_dt = datetime.combine(from_date, time.min, tzinfo=ISTANBUL_TZ).astimezone(timezone.utc)
         filters.append(AuditLog.created_at >= start_dt)
     if to_date is not None:
-        end_dt = datetime.combine(to_date, time.max, tzinfo=timezone.utc)
+        end_dt = datetime.combine(to_date, time.max, tzinfo=ISTANBUL_TZ).astimezone(timezone.utc)
         filters.append(AuditLog.created_at <= end_dt)
 
     count_stmt = select(func.count(AuditLog.id)).where(*filters)

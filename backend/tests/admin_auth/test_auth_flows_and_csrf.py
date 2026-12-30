@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.modules.admin_auth.bootstrap import ensure_admin_user
 from app.modules.admin_auth.models import AdminRefreshSession, AdminUser, AuditLog
 from app.modules.admin_auth.security import hash_password, hash_refresh_token
+from app.modules.rules_engine.evaluator import istanbul_today
 
 VALID_ORIGIN = "http://localhost:5173"
 
@@ -480,7 +481,7 @@ async def test_t09_audit_logs_endpoint_requires_admin_and_supports_filters_and_p
     assert empty.headers["X-Total-Count"] == "0"
 
     # Date filter: including today returns records
-    today_iso = date.today().isoformat()
+    today_iso = istanbul_today().isoformat()
     today_resp = await ac.get(
         f"/api/v1/admin/audit-logs?from_date={today_iso}&to_date={today_iso}",
         headers=headers,

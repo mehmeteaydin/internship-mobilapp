@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
-from app.modules.rules_engine.evaluator import evaluate_eligibility
+from app.modules.rules_engine.evaluator import evaluate_eligibility, istanbul_today
 from app.modules.rules_engine.schemas import (
     AffectedPeriodDiff,
     CourseRecordInput,
@@ -122,7 +122,7 @@ def simulate_config_diff(
     evaluation_date: date | None = None,
 ) -> SimulateDiffResponse:
     """Compare baseline vs draft rule configs across all standard student profiles."""
-    eval_date = evaluation_date or date.today()
+    eval_date = evaluation_date or istanbul_today()
     diffs: list[SimulateProfileDiff] = []
 
     for profile in STANDARD_SIMULATION_PROFILES:
