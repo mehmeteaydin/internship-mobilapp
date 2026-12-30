@@ -637,7 +637,7 @@ class AcademicPeriodModel {
 
   String get displayLabel {
     final typeText = periodType == PeriodType.sem ? 'Sömestr' : 'Yaz';
-    return '$academicYearIndex. Sınıf $typeText ($id)';
+    return '$academicYearIndex. Sınıf $typeText';
   }
 }
 
