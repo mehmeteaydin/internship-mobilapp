@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Select, Textarea } from "@/components/ui/input";
 import { Alert, Dialog, Switch, Table } from "@/components/ui/primitives";
+import { recordStatusLabel } from "@/lib/labels";
 import { adminApi } from "@/lib/api/client";
 import type { AssistantAskResponse, RagSourceRecord } from "@/lib/api/types";
 import { formatApiError } from "../auth/AuthContext";
@@ -262,7 +263,7 @@ export function RagKnowledgePage() {
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-xs">{src.source_version}</td>
                   <td className="py-2.5 pr-3">
-                    <Badge variant={src.status === "ACTIVE" ? "success" : "outline"}>{src.status}</Badge>
+                    <Badge variant={src.status === "ACTIVE" ? "success" : "outline"}>{recordStatusLabel(src.status)}</Badge>
                   </td>
                   <td className="flex justify-end gap-1 py-2.5">
                     <Button
@@ -330,7 +331,7 @@ export function RagKnowledgePage() {
                             : "warning"
                       }
                     >
-                      {job.status}
+                      {recordStatusLabel(job.status)}
                     </Badge>
                   </td>
                   <td className="py-2 pr-3 text-xs">
@@ -373,7 +374,7 @@ export function RagKnowledgePage() {
           {askResult && (
             <div className="space-y-2 rounded-lg border bg-slate-50 p-4 text-sm">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={askResult.conflict_detected ? "warning" : "info"}>{askResult.status}</Badge>
+                <Badge variant={askResult.conflict_detected ? "warning" : "info"}>{recordStatusLabel(askResult.status)}</Badge>
                 {askResult.match_score != null && (
                   <Badge variant="outline">Skor: {(askResult.match_score * 100).toFixed(0)}%</Badge>
                 )}
@@ -418,7 +419,7 @@ export function RagKnowledgePage() {
               <Badge variant="outline">Öncelik {detailSource.priority}</Badge>
               <Badge variant="outline">Sürüm {detailSource.source_version}</Badge>
               <Badge variant={detailSource.status === "ACTIVE" ? "success" : "outline"}>
-                {detailSource.status}
+                {recordStatusLabel(detailSource.status)}
               </Badge>
             </div>
             <div className="text-xs text-blue-600">{detailSource.source_url}</div>
