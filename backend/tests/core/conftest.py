@@ -4,7 +4,6 @@ import sys
 from collections.abc import AsyncGenerator, Callable
 from pathlib import Path
 
-import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient

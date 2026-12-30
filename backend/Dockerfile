@@ -12,8 +12,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-writer-nogui \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Pinned versions keep every image build identical; requirements.txt holds the loose ranges.
+COPY requirements.lock .
+RUN pip install --no-cache-dir -r requirements.lock
 
 COPY alembic.ini ./
 COPY alembic ./alembic

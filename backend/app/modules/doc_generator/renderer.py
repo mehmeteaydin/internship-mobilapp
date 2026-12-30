@@ -11,6 +11,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import date as DateType
 from pathlib import Path
+from typing import Any
 from zipfile import BadZipFile
 
 import pymupdf
@@ -242,7 +243,7 @@ def _iter_table_paragraphs(
 
 def _iter_textbox_paragraphs(
     root_element: object,
-    parent: object,
+    parent: Any,
     *,
     seen_paragraphs: set[object],
 ) -> Iterator[Paragraph]:

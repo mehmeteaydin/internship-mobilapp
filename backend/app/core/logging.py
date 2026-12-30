@@ -66,10 +66,10 @@ def configure_logging(level: str = "INFO") -> None:
         handler.setFormatter(formatter)
         root.addHandler(handler)
     else:
-        for handler in root.handlers:
-            if type(handler).__name__ in {"LogCaptureHandler", "_LiveLoggingNullHandler"}:
+        for existing in root.handlers:
+            if type(existing).__name__ in {"LogCaptureHandler", "_LiveLoggingNullHandler"}:
                 continue
-            handler.setFormatter(formatter)
+            existing.setFormatter(formatter)
 
 
 def _resolve_request_id(raw: str | None) -> str:

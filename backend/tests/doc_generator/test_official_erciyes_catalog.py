@@ -19,8 +19,8 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.config import Settings  # noqa: E402
-from app.core.db_models import Base, RagBase  # noqa: E402
 from app.core.database import get_db  # noqa: E402
+from app.core.db_models import Base, RagBase  # noqa: E402
 from app.core.hmac_tokens import issue_document_authorization_token  # noqa: E402
 from app.core.rate_limit import InMemoryRateLimiter  # noqa: E402
 from app.main import create_app  # noqa: E402
