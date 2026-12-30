@@ -13,9 +13,11 @@ import 'package:staj_yardimcisi/core/services/file_download_helper_io.dart';
 import 'package:staj_yardimcisi/core/services/public_api_service.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_theme.dart';
+import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/features/assistant/widgets/rules_matrix_view.dart';
 import 'package:staj_yardimcisi/features/calendar/calendar_screen.dart';
 import 'package:staj_yardimcisi/features/documents/documents_screen.dart';
+import 'package:staj_yardimcisi/features/documents/widgets/authorization_status_banner.dart';
 import 'package:staj_yardimcisi/features/documents/widgets/template_selector_carousel.dart';
 import 'package:staj_yardimcisi/features/transcript/widgets/snapshot_confirmation_card.dart';
 
@@ -98,95 +100,98 @@ Map<String, dynamic> _sampleCalculateDatesJson({
 
 void main() {
   testWidgets(
-      'AppShell renders Erciyes header, hides announcements, and switches tabs',
-      (WidgetTester tester) async {
-    final mockClient = MockClient((http.Request request) async {
-      if (request.url.path == '/api/v1/academic-periods') {
-        return _jsonResponse([
-          {
-            'id': 'Y3_SUM',
-            'academic_year': '2026-2027',
-            'academic_year_index': 3,
-            'period_type': 'SUM',
-            'start_date': '2027-06-14',
-            'end_date': '2027-09-10',
-            'internship_start_date': '2027-06-21',
-            'internship_end_date': '2027-09-04',
-          },
-        ]);
-      }
-      if (request.url.path == '/api/v1/calendar-days') {
-        return _jsonResponse(<Map<String, dynamic>>[]);
-      }
-      if (request.url.path == '/api/v1/documents/templates') {
-        return _jsonResponse(<Map<String, dynamic>>[]);
-      }
-      if (request.url.path == '/api/v1/rules/active') {
-        return _jsonResponse(_sampleActiveRulesJson());
-      }
-      if (request.url.path == '/api/v1/documents/calculate-dates') {
-        return _jsonResponse(_sampleCalculateDatesJson());
-      }
-      return http.Response('Not found', 404);
-    });
-    final api = PublicApiService(
-      client: mockClient,
-      baseUrl: 'http://localhost:8000',
-    );
-    final controller = InternshipFlowController(apiService: api);
-    addTearDown(() {
-      controller.dispose();
-      api.dispose();
-    });
+    'AppShell renders Erciyes header, hides announcements, and switches tabs',
+    (WidgetTester tester) async {
+      final mockClient = MockClient((http.Request request) async {
+        if (request.url.path == '/api/v1/academic-periods') {
+          return _jsonResponse([
+            {
+              'id': 'Y3_SUM',
+              'academic_year': '2026-2027',
+              'academic_year_index': 3,
+              'period_type': 'SUM',
+              'start_date': '2027-06-14',
+              'end_date': '2027-09-10',
+              'internship_start_date': '2027-06-21',
+              'internship_end_date': '2027-09-04',
+            },
+          ]);
+        }
+        if (request.url.path == '/api/v1/calendar-days') {
+          return _jsonResponse(<Map<String, dynamic>>[]);
+        }
+        if (request.url.path == '/api/v1/documents/templates') {
+          return _jsonResponse(<Map<String, dynamic>>[]);
+        }
+        if (request.url.path == '/api/v1/rules/active') {
+          return _jsonResponse(_sampleActiveRulesJson());
+        }
+        if (request.url.path == '/api/v1/documents/calculate-dates') {
+          return _jsonResponse(_sampleCalculateDatesJson());
+        }
+        return http.Response('Not found', 404);
+      });
+      final api = PublicApiService(
+        client: mockClient,
+        baseUrl: 'http://localhost:8000',
+      );
+      final controller = InternshipFlowController(apiService: api);
+      addTearDown(() {
+        controller.dispose();
+        api.dispose();
+      });
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ErciyesTheme.light(),
-        home: AppShell(controller: controller),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ErciyesTheme.light(),
+          home: AppShell(controller: controller),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('ERCİYES ÜNİVERSİTESİ'), findsOneWidget);
-    expect(find.text('Genel Duyurular'), findsNothing);
-    expect(find.text('Öğrenci Duyuruları'), findsNothing);
-    expect(find.text('Staj Süreci'), findsOneWidget);
+      expect(find.text('ERCİYES ÜNİVERSİTESİ'), findsOneWidget);
+      expect(find.text('Genel Duyurular'), findsNothing);
+      expect(find.text('Öğrenci Duyuruları'), findsNothing);
+      expect(find.text('Staj Süreci'), findsOneWidget);
 
-    await tester.tap(find.text('Transkript'));
-    await tester.pumpAndSettle();
-    expect(find.text('Dijital Transkript PDF Yükle'), findsOneWidget);
+      await tester.tap(find.text('Transkript'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dijital Transkript PDF Yükle'), findsOneWidget);
 
-    await tester.tap(find.text('Takvim'));
-    await tester.pumpAndSettle();
-    expect(find.text('Staj İş Günü Hesaplayıcı'), findsOneWidget);
+      await tester.tap(find.text('Takvim'));
+      await tester.pumpAndSettle();
+      expect(find.text('Staj İş Günü Hesaplayıcı'), findsOneWidget);
 
-    await tester.tap(find.text('Asistan'));
-    await tester.pumpAndSettle();
-    expect(find.text('Kural Matrisi (2026.2)'), findsOneWidget);
+      await tester.tap(find.text('Asistan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kural Matrisi (2026.2)'), findsOneWidget);
 
-    await tester.tap(find.text('Kural Matrisi (2026.2)'));
-    await tester.pumpAndSettle();
-    expect(find.text('Standart Profil Matrisi (2026.2)'), findsOneWidget);
-  });
+      await tester.tap(find.text('Kural Matrisi (2026.2)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Standart Profil Matrisi (2026.2)'), findsOneWidget);
+    },
+  );
 
   group('PublicApiService contracts & release guard', () {
-    test('resolveBaseUrl throws StateError in release mode without API_BASE_URL',
-        () {
-      expect(
-        () => PublicApiService.resolveBaseUrl(
-          configuredBaseUrl: '',
-          isReleaseMode: true,
-        ),
-        throwsStateError,
-      );
-      expect(
-        PublicApiService.resolveBaseUrl(
-          configuredBaseUrl: 'https://staj.erciyes.edu.tr',
-          isReleaseMode: true,
-        ),
-        'https://staj.erciyes.edu.tr',
-      );
-    });
+    test(
+      'resolveBaseUrl throws StateError in release mode without API_BASE_URL',
+      () {
+        expect(
+          () => PublicApiService.resolveBaseUrl(
+            configuredBaseUrl: '',
+            isReleaseMode: true,
+          ),
+          throwsStateError,
+        );
+        expect(
+          PublicApiService.resolveBaseUrl(
+            configuredBaseUrl: 'https://staj.erciyes.edu.tr',
+            isReleaseMode: true,
+          ),
+          'https://staj.erciyes.edu.tr',
+        );
+      },
+    );
 
     test(
         'fetches academic periods, calendar days, templates, active rules and downloads file',
@@ -318,289 +323,302 @@ void main() {
       ]);
     });
 
-    test('askAssistant parses response and never falls back to mock on error',
-        () async {
-      var fail = false;
-      final mockClient = MockClient((http.Request request) async {
-        expect(request.url.path, '/api/v1/assistant/ask');
-        if (fail) {
-          return http.Response('Server Error', 500);
-        }
-        return _jsonResponse({
-          'status': 'ANSWERED',
-          'answer': 'Başvuru evrakları 10 iş günü önce teslim edilir.',
-          'citations': [
-            {
-              'source_id': 'src-1',
-              'source_title': 'Staj Yönergesi',
-              'article_no': 'Madde 7',
-              'source_url': 'https://ym.erciyes.edu.tr/staj',
-              'priority': 1,
-              'source_version': '2026.1',
-            },
-          ],
-          'conflict_detected': false,
-          'redirect_target': null,
-          'pii_masked': true,
+    test(
+      'askAssistant parses response and never falls back to mock on error',
+      () async {
+        var fail = false;
+        final mockClient = MockClient((http.Request request) async {
+          expect(request.url.path, '/api/v1/assistant/ask');
+          if (fail) {
+            return http.Response('Server Error', 500);
+          }
+          return _jsonResponse({
+            'status': 'ANSWERED',
+            'answer': 'Başvuru evrakları 10 iş günü önce teslim edilir.',
+            'citations': [
+              {
+                'source_id': 'src-1',
+                'source_title': 'Staj Yönergesi',
+                'article_no': 'Madde 7',
+                'source_url': 'https://ym.erciyes.edu.tr/staj',
+                'priority': 1,
+                'source_version': '2026.1',
+              },
+            ],
+            'conflict_detected': false,
+            'redirect_target': null,
+            'pii_masked': true,
+          });
         });
-      });
 
-      final api = PublicApiService(
-        client: mockClient,
-        baseUrl: 'http://localhost:8000',
-      );
-      final controller = InternshipFlowController(apiService: api);
-      addTearDown(() {
-        controller.dispose();
-        api.dispose();
-      });
+        final api = PublicApiService(
+          client: mockClient,
+          baseUrl: 'http://localhost:8000',
+        );
+        final controller = InternshipFlowController(apiService: api);
+        addTearDown(() {
+          controller.dispose();
+          api.dispose();
+        });
 
-      await controller.askAssistant('Evraklar kaç gün önce teslim edilir?');
-      expect(controller.assistantMessages.last.text,
-          contains('10 iş günü'));
-      expect(controller.assistantMessages.last.piiMasked, isTrue);
-      expect(controller.assistantMessages.last.citations, hasLength(1));
+        await controller.askAssistant('Evraklar kaç gün önce teslim edilir?');
+        expect(controller.assistantMessages.last.text, contains('10 iş günü'));
+        expect(controller.assistantMessages.last.piiMasked, isTrue);
+        expect(controller.assistantMessages.last.citations, hasLength(1));
 
-      fail = true;
-      await controller.askAssistant('Cumartesi sayılır mı?');
-      final errorMsg = controller.assistantMessages.last;
-      expect(errorMsg.isError, isTrue);
-      expect(errorMsg.citations, isEmpty);
-      expect(errorMsg.failedQuestion, 'Cumartesi sayılır mı?');
+        fail = true;
+        await controller.askAssistant('Cumartesi sayılır mı?');
+        final errorMsg = controller.assistantMessages.last;
+        expect(errorMsg.isError, isTrue);
+        expect(errorMsg.citations, isEmpty);
+        expect(errorMsg.failedQuestion, 'Cumartesi sayılır mı?');
 
-      fail = false;
-      await controller.retryAssistantMessage(errorMsg.id);
-      expect(controller.assistantMessages.last.isError, isFalse);
-      expect(controller.assistantMessages.last.text, contains('10 iş günü'));
-    });
+        fail = false;
+        await controller.retryAssistantMessage(errorMsg.id);
+        expect(controller.assistantMessages.last.isError, isFalse);
+        expect(controller.assistantMessages.last.text, contains('10 iş günü'));
+      },
+    );
   });
 
   group('Updated Calendar, Documents, Rules & Overflow checks', () {
     testWidgets(
-        'CalendarScreen uses server calculate-dates and scrolls to all 9 periods',
-        (WidgetTester tester) async {
-      final mockClient = MockClient((http.Request request) async {
-        if (request.url.path == '/api/v1/documents/calculate-dates') {
-          return _jsonResponse(
-            _sampleCalculateDatesJson(warnings: ['Test uyarısı']),
-          );
-        }
-        return _jsonResponse(<Map<String, dynamic>>[]);
-      });
-      final api = PublicApiService(
-        client: mockClient,
-        baseUrl: 'http://localhost:8000',
-      );
-      final controller = InternshipFlowController(apiService: api);
-      addTearDown(() {
-        controller.dispose();
-        api.dispose();
-      });
+      'CalendarScreen uses server calculate-dates and scrolls to all 9 periods',
+      (WidgetTester tester) async {
+        final mockClient = MockClient((http.Request request) async {
+          if (request.url.path == '/api/v1/documents/calculate-dates') {
+            return _jsonResponse(
+              _sampleCalculateDatesJson(warnings: ['Test uyarısı']),
+            );
+          }
+          return _jsonResponse(<Map<String, dynamic>>[]);
+        });
+        final api = PublicApiService(
+          client: mockClient,
+          baseUrl: 'http://localhost:8000',
+        );
+        final controller = InternshipFlowController(apiService: api);
+        addTearDown(() {
+          controller.dispose();
+          api.dispose();
+        });
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ErciyesTheme.light(),
-          home: Scaffold(
-            body: CalendarScreen(controller: controller),
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ErciyesTheme.light(),
+            home: Scaffold(body: CalendarScreen(controller: controller)),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(find.text('Staj Pencereleri (9)'), 250);
-      expect(find.text('Staj Pencereleri (9)'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('Staj Pencereleri (9)'), 250);
+        expect(find.text('Staj Pencereleri (9)'), findsOneWidget);
 
-      final holidayCard =
-          find.textContaining('Resmî Tatil ve Takvim Günleri (8)');
-      await tester.scrollUntilVisible(holidayCard, 250);
-      await tester.tap(holidayCard);
-      await tester.pumpAndSettle();
+        final holidayCard = find.textContaining(
+          'Resmî Tatil ve Takvim Günleri (8)',
+        );
+        await tester.scrollUntilVisible(holidayCard, 250);
+        await tester.tap(holidayCard);
+        await tester.pumpAndSettle();
 
-      await tester.scrollUntilVisible(
-        find.text('Ramazan Bayramı Arifesi'),
-        150,
-      );
-      expect(find.text('Ramazan Bayramı Arifesi'), findsOneWidget);
-    });
+        await tester.scrollUntilVisible(
+          find.text('Ramazan Bayramı Arifesi'),
+          150,
+        );
+        expect(find.text('Ramazan Bayramı Arifesi'), findsOneWidget);
+      },
+    );
 
     testWidgets(
-        'DocumentsScreen supports fillable forms, default false checkboxes and 15-template catalog when online',
-        (WidgetTester tester) async {
-      final mockClient = MockClient((http.Request request) async {
-        if (request.url.path == '/api/v1/documents/templates') {
+      'DocumentsScreen supports fillable forms, default false checkboxes and 15-template catalog when online',
+      (WidgetTester tester) async {
+        final mockClient = MockClient((http.Request request) async {
+          if (request.url.path == '/api/v1/documents/templates') {
+            return _jsonResponse(<Map<String, dynamic>>[]);
+          }
+          if (request.url.path.endsWith('/download')) {
+            return http.Response.bytes(
+              utf8.encode('%PDF-1.4\nOfficial'),
+              200,
+              headers: const {
+                'content-type': 'application/pdf',
+                'content-disposition':
+                    'attachment; filename="staj_yurtdisi_dilekce.pdf"',
+              },
+            );
+          }
           return _jsonResponse(<Map<String, dynamic>>[]);
-        }
-        if (request.url.path.endsWith('/download')) {
-          return http.Response.bytes(
-            utf8.encode('%PDF-1.4\nOfficial'),
-            200,
-            headers: const {
-              'content-type': 'application/pdf',
-              'content-disposition':
-                  'attachment; filename="staj_yurtdisi_dilekce.pdf"',
-            },
-          );
-        }
-        return _jsonResponse(<Map<String, dynamic>>[]);
-      });
-      final api = PublicApiService(
-        client: mockClient,
-        baseUrl: 'http://localhost:8000',
-      );
-      final controller = InternshipFlowController(apiService: api);
-      addTearDown(() {
-        controller.dispose();
-        api.dispose();
-      });
+        });
+        final api = PublicApiService(
+          client: mockClient,
+          baseUrl: 'http://localhost:8000',
+        );
+        final controller = InternshipFlowController(apiService: api);
+        addTearDown(() {
+          controller.dispose();
+          api.dispose();
+        });
 
-      expect(controller.documentFormDraft.docsCompleted, isFalse);
-      expect(controller.documentFormDraft.companyAgreement, isFalse);
-      expect(controller.documentFormDraft.engineerPresent, isFalse);
+        expect(controller.documentFormDraft.docsCompleted, isFalse);
+        expect(controller.documentFormDraft.companyAgreement, isFalse);
+        expect(controller.documentFormDraft.engineerPresent, isFalse);
 
-      await controller.refreshDocumentTemplates();
+        await controller.refreshDocumentTemplates();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ErciyesTheme.light(),
-          home: Scaffold(
-            body: AnimatedBuilder(
-              animation: controller,
-              builder: (_, __) => DocumentsScreen(controller: controller),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Form Üret (2)'), findsOneWidget);
-      expect(find.text('Resmî Katalog (15)'), findsOneWidget);
-      expect(find.text('Önce staj tarihini hesaplayın.'), findsOneWidget);
-
-      await tester.tap(find.text('Resmî Katalog (15)'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Resmî Erciyes Şablon Kataloğu (15)'), findsOneWidget);
-      expect(find.text('Dilekçe (2)'), findsOneWidget);
-      await tester.tap(find.text('Dilekçe (2)'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('İndir (PDF)').first);
-      await tester.pumpAndSettle();
-
-      expect(
-        find.textContaining('staj_yurtdisi_dilekce.pdf'),
-        findsWidgets,
-      );
-    });
-
-    testWidgets('TemplateSelectorCarousel has no overflow at 360dp and 1.3x text scale',
-        (WidgetTester tester) async {
-      final controller = InternshipFlowController();
-      addTearDown(controller.dispose);
-
-      await tester.pumpWidget(
-        MediaQuery(
-          data: const MediaQueryData(
-            size: Size(360, 800),
-            textScaler: TextScaler.linear(1.3),
-          ),
-          child: MaterialApp(
+        await tester.pumpWidget(
+          MaterialApp(
             theme: ErciyesTheme.light(),
             home: Scaffold(
-              body: TemplateSelectorCarousel(
-                templates: controller.fillableTemplates,
-                selectedTemplateKey: 'erciyes_mandatory_internship_form',
-                onSelect: (_) {},
+              body: AnimatedBuilder(
+                animation: controller,
+                builder: (_, __) => DocumentsScreen(controller: controller),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    });
+        );
+        await tester.pumpAndSettle();
 
-    testWidgets('RulesMatrixView hides override card when period_overrides is empty',
-        (WidgetTester tester) async {
-      final mockClient = MockClient((http.Request request) async {
-        return _jsonResponse(_sampleActiveRulesJson(periodOverrides: const []));
-      });
-      final api = PublicApiService(
-        client: mockClient,
-        baseUrl: 'http://localhost:8000',
-      );
-      final controller = InternshipFlowController(apiService: api);
-      addTearDown(() {
-        controller.dispose();
-        api.dispose();
-      });
+        expect(find.text('Form Üret (2)'), findsOneWidget);
+        expect(find.text('Resmî Katalog (15)'), findsOneWidget);
+        expect(find.text('Önce staj tarihini hesaplayın.'), findsOneWidget);
 
-      await controller.refreshActiveRules();
+        await tester.tap(find.text('Resmî Katalog (15)'));
+        await tester.pumpAndSettle();
 
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ErciyesTheme.light(),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: RulesMatrixView(controller: controller),
+        expect(find.text('Resmî Erciyes Şablon Kataloğu (15)'), findsOneWidget);
+        expect(find.text('Dilekçe (2)'), findsOneWidget);
+        await tester.tap(find.text('Dilekçe (2)'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('İndir (PDF)').first);
+        await tester.pumpAndSettle();
+
+        // Test ortamında kayıt eklentisi yok: başarı gibi gösterilmemeli.
+        expect(find.textContaining('kaydedilemedi'), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'TemplateSelectorCarousel has no overflow at 360dp and 1.3x text scale',
+      (WidgetTester tester) async {
+        final controller = InternshipFlowController();
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(360, 800),
+              textScaler: TextScaler.linear(1.3),
             ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.text('Standart Profil Matrisi (2026.2)'), findsOneWidget);
-      expect(find.textContaining('Aktif İstisna'), findsNothing);
-    });
-
-    testWidgets('SnapshotConfirmationCard shows full grades and missing grade warning',
-        (WidgetTester tester) async {
-      const snapshot = TranscriptSnapshotModel(
-        currentClassYear: 3,
-        classYearConfidence: ConfidenceLevel.high,
-        isg1: CourseSnapshotModel(
-          detected: true,
-          courseCode: 'YZ 108',
-          grade: null,
-          confidence: ConfidenceLevel.low,
-        ),
-        isg2: CourseSnapshotModel(
-          detected: false,
-          confidence: ConfidenceLevel.high,
-        ),
-      );
-
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ErciyesTheme.light(),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: SnapshotConfirmationCard(
-                fileName: 'test.pdf',
-                sourceFormat: TranscriptSourceFormat.obs,
-                parsed: snapshot,
-                confirmed: snapshot,
-                lowConfidenceFields: const ['current_class_year', 'isg1.grade'],
-                studentConfirmed: true,
-                assumeInProgressPassed: false,
-                onUpdateSnapshot: (_) {},
-                onToggleStudentConfirmed: (_) {},
-                onToggleAssumeInProgress: (_) {},
-                onEvaluate: () {},
-                onReset: () {},
+            child: MaterialApp(
+              theme: ErciyesTheme.light(),
+              home: Scaffold(
+                body: TemplateSelectorCarousel(
+                  templates: controller.fillableTemplates,
+                  selectedTemplateKey: 'erciyes_mandatory_internship_form',
+                  onSelect: (_) {},
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
 
-      expect(find.textContaining('Transkriptte okunan not: Not okunamadı'),
-          findsOneWidget);
-      expect(find.text('Devam ediyor'), findsWidgets);
-      expect(find.textContaining('Sınıf düzeyi'), findsOneWidget);
-      expect(find.textContaining('İSG-1 notu'), findsOneWidget);
-    });
+    testWidgets(
+      'RulesMatrixView hides override card when period_overrides is empty',
+      (WidgetTester tester) async {
+        final mockClient = MockClient((http.Request request) async {
+          return _jsonResponse(
+            _sampleActiveRulesJson(periodOverrides: const []),
+          );
+        });
+        final api = PublicApiService(
+          client: mockClient,
+          baseUrl: 'http://localhost:8000',
+        );
+        final controller = InternshipFlowController(apiService: api);
+        addTearDown(() {
+          controller.dispose();
+          api.dispose();
+        });
+
+        await controller.refreshActiveRules();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ErciyesTheme.light(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: RulesMatrixView(controller: controller),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Standart Profil Matrisi (2026.2)'), findsOneWidget);
+        expect(find.textContaining('Aktif İstisna'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'SnapshotConfirmationCard shows full grades and missing grade warning',
+      (WidgetTester tester) async {
+        const snapshot = TranscriptSnapshotModel(
+          currentClassYear: 3,
+          classYearConfidence: ConfidenceLevel.high,
+          isg1: CourseSnapshotModel(
+            detected: true,
+            courseCode: 'YZ 108',
+            grade: null,
+            confidence: ConfidenceLevel.low,
+          ),
+          isg2: CourseSnapshotModel(
+            detected: false,
+            confidence: ConfidenceLevel.high,
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ErciyesTheme.light(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: SnapshotConfirmationCard(
+                  fileName: 'test.pdf',
+                  sourceFormat: TranscriptSourceFormat.obs,
+                  parsed: snapshot,
+                  confirmed: snapshot,
+                  lowConfidenceFields: const [
+                    'current_class_year',
+                    'isg1.grade',
+                  ],
+                  studentConfirmed: true,
+                  assumeInProgressPassed: false,
+                  onUpdateSnapshot: (_) {},
+                  onToggleStudentConfirmed: (_) {},
+                  onToggleAssumeInProgress: (_) {},
+                  onEvaluate: () {},
+                  onReset: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.textContaining('Transkriptte okunan not: Not okunamadı'),
+          findsOneWidget,
+        );
+        expect(find.text('Devam ediyor'), findsWidgets);
+        expect(find.textContaining('Sınıf düzeyi'), findsOneWidget);
+        expect(find.textContaining('İSG-1 notu'), findsOneWidget);
+      },
+    );
   });
 
   group('Token expiry, T-03 errors & offline banner', () {
@@ -678,20 +696,143 @@ void main() {
       expect(controller.documentAuthorizationToken, isNull);
     });
 
+    test(
+      'documents use only document_period_ids and 409 reports rule change',
+      () async {
+        final mockClient = MockClient((http.Request request) async {
+          switch (request.url.path) {
+            case '/api/v1/transcript/analyze':
+              return _jsonResponse({
+                'source_format': 'OBS',
+                'parser_snapshot': {'current_class_year': 4},
+                'analysis_hash': 'h',
+                'transcript_analysis_token': 'ta-tok',
+                'token_expires_in_seconds': 900,
+              });
+            case '/api/v1/eligibility/evaluate':
+              return _jsonResponse({
+                'rule_version': '2026.2',
+                'overall_status': 'ELIGIBLE',
+                'active_profile': 'ISG2',
+                'student_confirmed': true,
+                'document_authorized': true,
+                'document_authorization_token': 'doc-tok',
+                'document_token_expires_in_seconds': 600,
+                'eligible_period_ids': ['Y4_SEM', 'Y4_SUM', 'Y5_SEM'],
+                'document_period_ids': ['Y4_SUM'],
+              });
+            case '/api/v1/documents/generate':
+              return _jsonResponse({
+                'code': 'RULE_VERSION_CHANGED',
+                'message': 'x',
+              }, 409);
+            case '/api/v1/rules/active':
+              return _jsonResponse(_sampleActiveRulesJson());
+          }
+          return http.Response('Not found', 404);
+        });
+        final api = PublicApiService(
+          client: mockClient,
+          baseUrl: 'http://localhost:8000',
+        );
+        final controller = InternshipFlowController(apiService: api);
+        addTearDown(() {
+          controller.dispose();
+          api.dispose();
+        });
+
+        await controller.analyzeTranscriptPdf(
+          bytes: Uint8List.fromList(utf8.encode('%PDF-1.4\n')),
+          filename: 't.pdf',
+        );
+        final result = await controller.evaluateCurrentEligibility();
+        expect(result!.selectablePeriodIds, ['Y4_SUM']);
+        expect(controller.selectedPeriodId, 'Y4_SUM');
+
+        final outcome = await controller.generateAndDownloadDocument(
+          template: controller.fillableTemplates.first,
+          outputExtension: 'pdf',
+          payload: const {'period_id': 'Y4_SUM'},
+        );
+        expect(outcome.errorCode, 'RULE_VERSION_CHANGED');
+        expect(controller.documentAuthorizationExpired, isTrue);
+        expect(controller.documentRulesChanged, isTrue);
+        expect(controller.eligibilityResult!.documentPeriodIds, ['Y4_SUM']);
+      },
+    );
+
+    testWidgets('banner separates rule change from expiry', (tester) async {
+      Future<void> pump({required bool rulesChanged}) => tester.pumpWidget(
+            MaterialApp(
+              theme: ErciyesTheme.light(),
+              home: Scaffold(
+                body: AuthorizationStatusBanner(
+                  eligibilityResult: null,
+                  isExpired: true,
+                  isRulesChanged: rulesChanged,
+                  onGoToTranscript: () {},
+                ),
+              ),
+            ),
+          );
+      await pump(rulesChanged: false);
+      expect(find.text('Yetki Süresi Doldu'), findsOneWidget);
+      await pump(rulesChanged: true);
+      expect(find.text('Staj Kuralları Güncellendi'), findsOneWidget);
+      expect(find.text('Yetki Süresi Doldu'), findsNothing);
+    });
+
+    testWidgets('generate opens collapsed sections with missing fields', (
+      tester,
+    ) async {
+      final api = PublicApiService(
+        client: MockClient((_) async => http.Response('', 404)),
+        baseUrl: 'http://localhost:8000',
+      );
+      final controller = InternshipFlowController(apiService: api);
+      addTearDown(() {
+        controller.dispose();
+        api.dispose();
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ErciyesTheme.light(),
+          home: Scaffold(body: DocumentsScreen(controller: controller)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final cards = tester
+          .stateList<SmoothExpandableCardState>(
+            find.byType(SmoothExpandableCard, skipOffstage: false),
+          )
+          .toList();
+      final company = cards.last;
+      expect(company.isExpanded, isFalse);
+      final form = tester.state<DocumentsScreenState>(
+        find.byType(DocumentsScreen),
+      );
+      form.validateAndReveal();
+      await tester.pumpAndSettle();
+      expect(company.isExpanded, isTrue);
+    });
+
+    test('period codes are shown as readable names', () {
+      expect(periodDisplayName('Y3_SUM'), '3. Sınıf Yaz');
+      expect(periodDisplayName('Y2_SEM'), '2. Sınıf Sömestr');
+      expect(periodDisplayName('özel'), 'özel');
+    });
+
     test('maps NOT_A_TRANSCRIPT and all T-03 generate error codes', () async {
       var codeToReturn = 'NOT_A_TRANSCRIPT';
       Map<String, dynamic>? detailsToReturn;
 
       final mockClient = MockClient((http.Request request) async {
-        return _jsonResponse(
-          {
-            'code': codeToReturn,
-            'message': 'Hata',
-            if (detailsToReturn != null) 'details': detailsToReturn,
-            'request_id': 'req-1',
-          },
-          422,
-        );
+        return _jsonResponse({
+          'code': codeToReturn,
+          'message': 'Hata',
+          if (detailsToReturn != null) 'details': detailsToReturn,
+          'request_id': 'req-1',
+        }, 422);
       });
 
       final api = PublicApiService(
@@ -742,8 +883,9 @@ void main() {
       }
     });
 
-    testWidgets('AppShell shows offline banner when public sync fails',
-        (WidgetTester tester) async {
+    testWidgets('AppShell shows offline banner when public sync fails', (
+      WidgetTester tester,
+    ) async {
       final mockClient = MockClient(
         (http.Request request) async => http.Response('Offline', 503),
       );
@@ -773,47 +915,51 @@ void main() {
   });
 
   group('Mobile file download helpers', () {
-    test('sanitizeDownloadFilename removes path separators and leading dots',
-        () {
-      expect(
-        sanitizeDownloadFilename('../../gizli/staj\\formu.pdf'),
-        '____gizli_staj_formu.pdf',
-      );
-      expect(sanitizeDownloadFilename('..'), 'staj_belgesi.bin');
-      expect(
-        sanitizeDownloadFilename('erciyes_control_form_v3.1.0.pdf'),
-        'erciyes_control_form_v3.1.0.pdf',
-      );
-    });
+    test(
+      'sanitizeDownloadFilename removes path separators and leading dots',
+      () {
+        expect(
+          sanitizeDownloadFilename('../../gizli/staj\\formu.pdf'),
+          '____gizli_staj_formu.pdf',
+        );
+        expect(sanitizeDownloadFilename('..'), 'staj_belgesi.bin');
+        expect(
+          sanitizeDownloadFilename('erciyes_control_form_v3.1.0.pdf'),
+          'erciyes_control_form_v3.1.0.pdf',
+        );
+      },
+    );
 
     test(
-        'saveFileBytesToDirectory writes bytes and deduplicates colliding names',
-        () async {
-      final tempDir =
-          await Directory.systemTemp.createTemp('staj_download_test_');
-      addTearDown(() async {
-        if (await tempDir.exists()) {
-          await tempDir.delete(recursive: true);
-        }
-      });
+      'saveFileBytesToDirectory writes bytes and deduplicates colliding names',
+      () async {
+        final tempDir = await Directory.systemTemp.createTemp(
+          'staj_download_test_',
+        );
+        addTearDown(() async {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+        });
 
-      final first = await saveFileBytesToDirectory(
-        directory: tempDir,
-        locationLabel: 'Test İndirilenler',
-        bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
-        filename: 'test.pdf',
-      );
-      expect(first.saved, isTrue);
-      expect(File(first.filePath!).readAsBytesSync(), [1, 2, 3, 4]);
+        final first = await saveFileBytesToDirectory(
+          directory: tempDir,
+          locationLabel: 'Test İndirilenler',
+          bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+          filename: 'test.pdf',
+        );
+        expect(first.saved, isTrue);
+        expect(File(first.filePath!).readAsBytesSync(), [1, 2, 3, 4]);
 
-      final second = await saveFileBytesToDirectory(
-        directory: tempDir,
-        locationLabel: 'Test İndirilenler',
-        bytes: Uint8List.fromList(<int>[5, 6, 7]),
-        filename: 'test.pdf',
-      );
-      expect(second.saved, isTrue);
-      expect(second.filePath, endsWith('test_1.pdf'));
-    });
+        final second = await saveFileBytesToDirectory(
+          directory: tempDir,
+          locationLabel: 'Test İndirilenler',
+          bytes: Uint8List.fromList(<int>[5, 6, 7]),
+          filename: 'test.pdf',
+        );
+        expect(second.saved, isTrue);
+        expect(second.filePath, endsWith('test_1.pdf'));
+      },
+    );
   });
 }
