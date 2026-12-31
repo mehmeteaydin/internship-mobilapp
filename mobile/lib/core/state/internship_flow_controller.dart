@@ -76,6 +76,7 @@ class InternshipFlowController extends ChangeNotifier {
   DateTime? _transcriptTokenExpiresAt;
   DateTime? _documentTokenExpiresAt;
   bool _documentAuthorizationExpired = false;
+  bool _documentRulesChanged = false;
   Timer? _documentTokenExpiryTimer;
 
   List<String> _lowConfidenceFields = const [];
@@ -92,12 +93,15 @@ class InternshipFlowController extends ChangeNotifier {
   String? _selectedPeriodId;
   final DocumentFormDraft documentFormDraft = DocumentFormDraft();
 
-  List<AcademicPeriodModel> _academicPeriods =
-      List<AcademicPeriodModel>.from(ErciyesMockData.academicPeriods);
-  List<CalendarHolidayModel> _calendarDays =
-      List<CalendarHolidayModel>.from(ErciyesMockData.officialHolidays2027);
-  List<DocumentTemplateOption> _documentTemplates =
-      _sortTemplates(ErciyesMockData.documentTemplates);
+  List<AcademicPeriodModel> _academicPeriods = List<AcademicPeriodModel>.from(
+    ErciyesMockData.academicPeriods,
+  );
+  List<CalendarHolidayModel> _calendarDays = List<CalendarHolidayModel>.from(
+    ErciyesMockData.officialHolidays2027,
+  );
+  List<DocumentTemplateOption> _documentTemplates = _sortTemplates(
+    ErciyesMockData.documentTemplates,
+  );
   ActiveRuleSetModel? _activeRuleSet;
 
   bool _isSyncingCalendar = false;
@@ -108,9 +112,7 @@ class InternshipFlowController extends ChangeNotifier {
   bool _rulesSyncedFromBackend = false;
   bool _hasAttemptedPublicSync = false;
 
-  final List<AssistantMessageModel> _assistantMessages = [
-    _welcomeMessage,
-  ];
+  final List<AssistantMessageModel> _assistantMessages = [_welcomeMessage];
   bool _isAskingAssistant = false;
   int _assistantMsgSeq = 0;
 
@@ -147,6 +149,9 @@ class InternshipFlowController extends ChangeNotifier {
   EligibilityResultModel? get eligibilityResult => _eligibilityResult;
   bool get documentAuthorizationExpired => _documentAuthorizationExpired;
 
+  /// Yetki, süre dolduğu için değil kurallar güncellendiği için düştü.
+  bool get documentRulesChanged => _documentRulesChanged;
+
   Duration? get documentAuthorizationRemaining {
     if (!isDocumentAuthorized) return null;
     final expiresAt = _documentTokenExpiresAt;
@@ -181,13 +186,11 @@ class InternshipFlowController extends ChangeNotifier {
   bool get allowSaturdayWorkday =>
       _activeRuleSet?.globalToggles.allowSaturdayWorkday ?? true;
 
-  List<DocumentTemplateOption> get fillableTemplates => _documentTemplates
-      .where((t) => t.isFillable)
-      .toList(growable: false);
+  List<DocumentTemplateOption> get fillableTemplates =>
+      _documentTemplates.where((t) => t.isFillable).toList(growable: false);
 
-  List<DocumentTemplateOption> get staticTemplates => _documentTemplates
-      .where((t) => !t.isFillable)
-      .toList(growable: false);
+  List<DocumentTemplateOption> get staticTemplates =>
+      _documentTemplates.where((t) => !t.isFillable).toList(growable: false);
 
   bool get isSyncingCalendar => _isSyncingCalendar;
   bool get isSyncingTemplates => _isSyncingTemplates;
@@ -252,13 +255,17 @@ class InternshipFlowController extends ChangeNotifier {
     });
   }
 
-  void invalidateDocumentAuthorization({bool markExpired = true}) {
+  void invalidateDocumentAuthorization({
+    bool markExpired = true,
+    bool rulesChanged = false,
+  }) {
     _cancelExpiryTimer();
     final hadToken = _documentTokenExpiresAt != null ||
         (_eligibilityResult?.documentAuthorizationToken?.isNotEmpty ?? false);
     _documentTokenExpiresAt = null;
     if (markExpired && hadToken) {
       _documentAuthorizationExpired = true;
+      _documentRulesChanged = rulesChanged;
     }
     final current = _eligibilityResult;
     if (current != null &&
@@ -283,6 +290,7 @@ class InternshipFlowController extends ChangeNotifier {
         warnings: current.warnings,
         informationalLimitsNote: current.informationalLimitsNote,
         commissionGuidance: current.commissionGuidance,
+        documentPeriodIds: current.documentPeriodIds,
       );
     }
     _notify();
@@ -323,8 +331,9 @@ class InternshipFlowController extends ChangeNotifier {
       if (a.isFillable != b.isFillable) {
         return a.isFillable ? -1 : 1;
       }
-      final catCompare = (categoryOrder[a.category] ?? 9)
-          .compareTo(categoryOrder[b.category] ?? 9);
+      final catCompare = (categoryOrder[a.category] ?? 9).compareTo(
+        categoryOrder[b.category] ?? 9,
+      );
       if (catCompare != 0) return catCompare;
       if (a.templateKey == 'erciyes_mandatory_internship_form') return -1;
       if (b.templateKey == 'erciyes_mandatory_internship_form') return 1;
@@ -437,10 +446,12 @@ class InternshipFlowController extends ChangeNotifier {
       _rawParserSnapshotJson = analyzed.rawParserSnapshotJson;
       _confirmedSnapshot = analyzed.parserSnapshot;
       _transcriptAnalysisToken = analyzed.transcriptAnalysisToken;
-      _transcriptTokenExpiresAt =
-          _clock().add(Duration(seconds: analyzed.tokenExpiresInSeconds));
+      _transcriptTokenExpiresAt = _clock().add(
+        Duration(seconds: analyzed.tokenExpiresInSeconds),
+      );
       _documentTokenExpiresAt = null;
       _documentAuthorizationExpired = false;
+      _documentRulesChanged = false;
       _lowConfidenceFields = analyzed.lowConfidenceFields;
       _transcriptWarnings = analyzed.warnings;
       _studentConfirmed = false;
@@ -507,7 +518,10 @@ class InternshipFlowController extends ChangeNotifier {
     final rawParser = _rawParserSnapshotJson;
     final confirmed = _confirmedSnapshot;
     final token = _transcriptAnalysisToken;
-    if (rawParser == null || confirmed == null || token == null || token.isEmpty) {
+    if (rawParser == null ||
+        confirmed == null ||
+        token == null ||
+        token.isEmpty) {
       _transcriptErrorMessage =
           'Önce dijital transkript PDF dosyanızı yükleyip analiz edin.';
       _notify();
@@ -528,6 +542,7 @@ class InternshipFlowController extends ChangeNotifier {
       );
       _eligibilityResult = result;
       _documentAuthorizationExpired = false;
+      _documentRulesChanged = false;
 
       final hasToken = result.documentAuthorized &&
           result.overallStatus == EligibilityStatus.eligible &&
@@ -544,11 +559,11 @@ class InternshipFlowController extends ChangeNotifier {
         _documentTokenExpiresAt = null;
       }
 
-      if (result.eligiblePeriodIds.isNotEmpty) {
-        final nextPeriodId =
-            result.eligiblePeriodIds.contains(_selectedPeriodId)
-                ? _selectedPeriodId!
-                : result.eligiblePeriodIds.first;
+      final periodIds = result.selectablePeriodIds;
+      if (periodIds.isNotEmpty) {
+        final nextPeriodId = periodIds.contains(_selectedPeriodId)
+            ? _selectedPeriodId!
+            : periodIds.first;
         if (_selectedPeriodId != nextPeriodId) {
           _lastDateCalculation = null;
         }
@@ -690,7 +705,8 @@ class InternshipFlowController extends ChangeNotifier {
           status: AssistantStatus.outOfScope,
           isError: true,
           failedQuestion: question,
-          text: 'Asistana ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
+          text:
+              'Asistana ulaşılamadı. Bağlantınızı kontrol edip tekrar deneyin.',
         ),
       );
     } finally {
@@ -723,12 +739,11 @@ class InternshipFlowController extends ChangeNotifier {
         );
       }
       final sizeLabel = _formatBytes(downloaded.bytes.length);
-      final locationHint =
-          saveResult.saved && saveResult.locationLabel != null
-              ? ' (${saveResult.locationLabel} · $sizeLabel)'
-              : ' ($sizeLabel)';
+      final locationHint = saveResult.saved && saveResult.locationLabel != null
+          ? ' (${saveResult.locationLabel} · $sizeLabel)'
+          : ' ($sizeLabel)';
       return TemplateDownloadOutcome(
-        succeeded: true,
+        succeeded: saveResult.saved,
         savedToDevice: saveResult.saved,
         fromBackend: true,
         filename: downloaded.filename,
@@ -739,7 +754,7 @@ class InternshipFlowController extends ChangeNotifier {
         savedLocationLabel: saveResult.locationLabel,
         message: saveResult.saved
             ? '${downloaded.filename} cihaza kaydedildi$locationHint.'
-            : '${downloaded.filename} sunucudan alındı ($sizeLabel).',
+            : 'Dosya cihaza kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
       );
     } on TimeoutException {
       return TemplateDownloadOutcome(
@@ -797,7 +812,8 @@ class InternshipFlowController extends ChangeNotifier {
 
     try {
       final generated = await _apiService.generateDocument(
-        payload: payload,
+        // Bu şablonda sorulmayan alanlar boş metin yerine hiç gönderilmez.
+        payload: {...payload}..removeWhere((_, value) => value == ''),
         fallbackFilename: fallbackFilename,
         fallbackContentType: fallbackContentType,
         authorizationToken: effectiveToken,
@@ -821,12 +837,11 @@ class InternshipFlowController extends ChangeNotifier {
         );
       }
       final sizeLabel = _formatBytes(generated.bytes.length);
-      final locationHint =
-          saveResult.saved && saveResult.locationLabel != null
-              ? ' (${saveResult.locationLabel} · $sizeLabel)'
-              : ' ($sizeLabel)';
+      final locationHint = saveResult.saved && saveResult.locationLabel != null
+          ? ' (${saveResult.locationLabel} · $sizeLabel)'
+          : ' ($sizeLabel)';
       return TemplateDownloadOutcome(
-        succeeded: true,
+        succeeded: saveResult.saved,
         savedToDevice: saveResult.saved,
         fromBackend: true,
         filename: generated.filename,
@@ -837,7 +852,7 @@ class InternshipFlowController extends ChangeNotifier {
         savedLocationLabel: saveResult.locationLabel,
         message: saveResult.saved
             ? '${generated.filename} üretildi ve cihaza kaydedildi$locationHint.'
-            : '${generated.filename} sunucudan üretildi ($sizeLabel).',
+            : 'Belge üretildi ancak cihaza kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.',
       );
     } on PublicApiException catch (err) {
       return _mapGenerateErrorOutcome(
@@ -895,12 +910,15 @@ class InternshipFlowController extends ChangeNotifier {
           'Seçilen staj dönemi için yetkilendirme bulunmuyor. Lütfen uygun bir dönem seçin veya yeniden değerlendirin.';
     } else if (code == 'RULE_VERSION_CHANGED' || err.statusCode == 409) {
       requiresReEvaluation = true;
-      invalidateDocumentAuthorization(markExpired: true);
+      invalidateDocumentAuthorization(rulesChanged: true);
+      unawaited(refreshActiveRules());
       message =
           'Staj kuralları güncellendi, lütfen uygunluğunuzu yeniden hesaplayın.';
     } else if (code == 'DATES_REQUIRED') {
+      message = 'Önce Takvim sekmesinden staj tarihini hesaplayın.';
+    } else if (code == 'PERIOD_NOT_DEFINED') {
       message =
-          'Önce Takvim sekmesinden staj tarihini hesaplayın.';
+          'Seçilen dönemin tarihleri henüz akademik takvimde tanımlı değil; bu dönem için belge oluşturulamaz.';
     } else if (code == 'DATE_OUTSIDE_PERIOD') {
       message =
           'Seçilen staj tarihleri seçili dönemin resmî staj aralığı dışındadır. Lütfen Takvim sekmesinde tarihleri güncelleyin.';
@@ -910,9 +928,8 @@ class InternshipFlowController extends ChangeNotifier {
           ? 'Staj başlangıç tarihi iş günü olmalıdır. Önerilen başlangıç: $expectedStart.'
           : 'Staj başlangıç tarihi hafta sonu veya resmî tatil olamaz.';
     } else if (code == 'WORK_DAYS_MISMATCH') {
-      final expectedEnd =
-          (err.details?['expected_end_date_tr'] as String?) ??
-              (err.details?['expected_end_date'] as String?);
+      final expectedEnd = (err.details?['expected_end_date_tr'] as String?) ??
+          (err.details?['expected_end_date'] as String?);
       message = expectedEnd != null && expectedEnd.isNotEmpty
           ? 'Staj bitiş tarihi veya iş günü sayısı takvim hesabıyla uyuşmuyor. Beklenen bitiş tarihi: $expectedEnd.'
           : 'Staj bitiş tarihi veya iş günü sayısı takvim hesabıyla uyuşmuyor. Lütfen Takvim sekmesinde yeniden hesaplayın.';
@@ -950,10 +967,7 @@ class InternshipFlowController extends ChangeNotifier {
     if (path == null || path.isEmpty) {
       return false;
     }
-    return openSavedFile(
-      filePath: path,
-      contentType: outcome.contentType,
-    );
+    return openSavedFile(filePath: path, contentType: outcome.contentType);
   }
 
   Future<bool> shareDownloadedOutcome(TemplateDownloadOutcome outcome) async {
@@ -1028,6 +1042,7 @@ class InternshipFlowController extends ChangeNotifier {
     _transcriptTokenExpiresAt = null;
     _documentTokenExpiresAt = null;
     _documentAuthorizationExpired = false;
+    _documentRulesChanged = false;
     _lowConfidenceFields = const [];
     _transcriptWarnings = const [];
     _transcriptErrorMessage = null;
