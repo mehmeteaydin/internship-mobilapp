@@ -21,6 +21,29 @@ class PublicApiException implements Exception {
   final Map<String, dynamic>? details;
   final String? requestId;
 
+  static const Map<String, String> _fieldLabels = {
+    'student_name': 'Ad soyad',
+    'student_no': 'Öğrenci no',
+    'academic_year': 'Akademik yıl',
+    'phone': 'Telefon',
+    'email': 'E-posta',
+    'address': 'İkamet adresi',
+    'start_date': 'Başlangıç tarihi',
+    'end_date': 'Bitiş tarihi',
+    'work_days': 'İş günü sayısı',
+    'company_name': 'Kurum adı',
+    'company_activity_area': 'Faaliyet alanı',
+    'company_phone': 'Kurum telefonu',
+    'company_email': 'Kurum e-postası',
+    'company_address': 'İşyeri adresi',
+    'supervisor_name': 'Danışman mühendis',
+    'supervisor_title': 'Danışman unvanı',
+    'supervisor_phone': 'Yetkili telefonu',
+    'supervisor_email': 'Yetkili e-postası',
+    'prev_internship_1_days': '1. önceki staj günü',
+    'prev_internship_2_days': '2. önceki staj günü',
+  };
+
   List<String> get validationErrorMessages {
     final errors = details?['errors'];
     if (errors is! List) return const [];
@@ -32,8 +55,18 @@ class PublicApiException implements Exception {
             ? loc.where((part) => part != 'body').join('.')
             : '';
         final msg = (item['msg'] ?? '').toString().trim();
-        if (msg.isNotEmpty) {
-          messages.add(locText.isNotEmpty ? '$locText: $msg' : msg);
+        if (msg.isEmpty) continue;
+        const ownPrefix = 'Value error, ';
+        final label = _fieldLabels[locText] ?? locText;
+        if (msg.startsWith(ownPrefix)) {
+          // Sunucunun kendi yazdığı Türkçe açıklama.
+          final own = msg.substring(ownPrefix.length);
+          messages.add(label.isNotEmpty ? '$label: $own' : own);
+        } else {
+          // Doğrulama kütüphanesinin İngilizce teknik metni öğrenciye gösterilmez.
+          messages.add(
+            label.isNotEmpty ? '$label eksik veya geçersiz' : 'Geçersiz bilgi',
+          );
         }
       }
     }
