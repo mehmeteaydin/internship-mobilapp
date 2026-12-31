@@ -224,7 +224,7 @@ export const mockStore: MockStoreState = {
       day_type: "RELIGIOUS_HOLIDAY",
       is_half_day: true,
       is_workday_override: true,
-      source: "Komisyon Kararı 2026/03",
+      source: "2429 sayılı Kanun",
     },
     {
       id: "cal-2027-10-28",
@@ -233,7 +233,7 @@ export const mockStore: MockStoreState = {
       day_type: "PUBLIC_HOLIDAY",
       is_half_day: true,
       is_workday_override: true,
-      source: "Komisyon Kararı 2026/03",
+      source: "2429 sayılı Kanun",
     },
     {
       id: "cal-2027-10-29",
@@ -669,7 +669,7 @@ export const mockStore: MockStoreState = {
     {
       id: "audit-seed-1",
       admin_id: "komisyon.admin@univ.edu.tr",
-      action: "rules.published",
+      action: "rule_set.published",
       entity_type: "rule_sets",
       entity_id: "ruleset-v3-1-0",
       payload_summary: {
