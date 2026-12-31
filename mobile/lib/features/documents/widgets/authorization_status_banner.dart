@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:staj_yardimcisi/core/models/internship_models.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
+import 'package:staj_yardimcisi/core/widgets/remaining_time_text.dart';
 import 'package:staj_yardimcisi/core/widgets/section_card.dart';
 import 'package:staj_yardimcisi/core/widgets/status_badge.dart';
 import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
@@ -13,6 +14,7 @@ class AuthorizationStatusBanner extends StatelessWidget {
     required this.onGoToTranscript,
     this.isAuthorized = false,
     this.isExpired = false,
+    this.isRulesChanged = false,
     this.remainingDuration,
     this.onReEvaluate,
   });
@@ -21,18 +23,9 @@ class AuthorizationStatusBanner extends StatelessWidget {
   final VoidCallback onGoToTranscript;
   final bool isAuthorized;
   final bool isExpired;
+  final bool isRulesChanged;
   final Duration? remainingDuration;
   final VoidCallback? onReEvaluate;
-
-  String _formatRemaining(Duration duration) {
-    final totalSeconds = duration.inSeconds.clamp(0, 86400);
-    final minutes = totalSeconds ~/ 60;
-    final seconds = totalSeconds % 60;
-    if (minutes > 0) {
-      return '$minutes dk ${seconds.toString().padLeft(2, '0')} sn';
-    }
-    return '$seconds sn';
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -75,18 +68,28 @@ class AuthorizationStatusBanner extends StatelessWidget {
                       authorized
                           ? 'Belge Üretimi Yetkilendirildi'
                           : (isExpired
-                              ? 'Yetki Süresi Doldu'
+                              ? (isRulesChanged
+                                  ? 'Staj Kuralları Güncellendi'
+                                  : 'Yetki Süresi Doldu')
                               : 'Belge Üretimi Yetki Bekliyor'),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
-                    Text(
-                      authorized
-                          ? '${result.ruleVersion.isNotEmpty ? 'Kural ${result.ruleVersion} · ' : ''}${remaining != null ? 'Kalan süre: ${_formatRemaining(remaining)} · ' : ''}Belgeniz sunucuda saklanmaz.'
-                          : (isExpired
-                              ? 'Güvenliğiniz için belge üretim yetkisinin süresi doldu. Devam etmek için yeniden değerlendirin.'
-                              : 'Otomatik form doldurma için Transkript onayı gerekir; Resmî Katalog sekmesinden boş şablon, dilekçe, kılavuz ve raporları indirebilirsiniz.'),
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
+                    if (authorized && remaining != null)
+                      RemainingTimeText(
+                        remaining: remaining,
+                        builder: (time) =>
+                            '${result.ruleVersion.isNotEmpty ? 'Kural ${result.ruleVersion} · ' : ''}Kalan süre: $time',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      )
+                    else if (!authorized)
+                      Text(
+                        isExpired
+                            ? (isRulesChanged
+                                ? 'Komisyon yeni bir kural sürümü yayınladı. Belge oluşturmak için uygunluğunuzu yeniden değerlendirin.'
+                                : 'Güvenliğiniz için belge üretim yetkisinin süresi doldu. Devam etmek için yeniden değerlendirin.')
+                            : 'Otomatik form doldurma için Transkript onayı gerekir; Resmî Katalog sekmesinden boş şablon, dilekçe, kılavuz ve raporları indirebilirsiniz.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
                   ],
                 ),
               ),
@@ -98,9 +101,9 @@ class AuthorizationStatusBanner extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                for (final pid in result.eligiblePeriodIds)
+                for (final pid in result.documentPeriodIds)
                   StatusBadge(
-                    label: 'Yetkili Dönem: $pid',
+                    label: 'Yetkili Dönem: ${periodDisplayName(pid)}',
                     foreground: ErciyesColors.eligibleFg,
                     background: ErciyesColors.eligibleBg,
                     compact: true,

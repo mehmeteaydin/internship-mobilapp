@@ -11,10 +11,7 @@ import 'package:staj_yardimcisi/features/calendar/widgets/workday_calculator_car
 
 /// Sunucu tabanlı iş günü hesaplayıcı ve akademik staj takvimi ekranı.
 class CalendarScreen extends StatefulWidget {
-  const CalendarScreen({
-    super.key,
-    required this.controller,
-  });
+  const CalendarScreen({super.key, required this.controller});
 
   final InternshipFlowController controller;
 
@@ -39,11 +36,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     super.initState();
     final saved = widget.controller.lastDateCalculation;
     _targetWorkDays = saved?.targetWorkDays ?? 20;
-    _workdayModeIndex =
-        (!widget.controller.allowSaturdayWorkday ||
-                (saved?.workdayMode ?? 5) == 5)
-            ? 0
-            : 1;
+    _workdayModeIndex = (!widget.controller.allowSaturdayWorkday ||
+            (saved?.workdayMode ?? 5) == 5)
+        ? 0
+        : 1;
     final availablePeriods = _availablePeriods();
     _selectedPeriodId = _resolveSelectedPeriodId(
       availablePeriods,
@@ -68,7 +64,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   List<AcademicPeriodModel> _availablePeriods() {
     final all = widget.controller.academicPeriods;
-    final eligibleIds = widget.controller.eligibilityResult?.eligiblePeriodIds;
+    final eligibleIds =
+        widget.controller.eligibilityResult?.selectablePeriodIds;
     if (eligibleIds != null && eligibleIds.isNotEmpty) {
       final filtered =
           all.where((p) => eligibleIds.contains(p.id)).toList(growable: false);
@@ -125,8 +122,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final allowSat = widget.controller.allowSaturdayWorkday;
     final mode = (allowSat && _workdayModeIndex == 1) ? 6 : 5;
     final availablePeriods = _availablePeriods();
-    final effectivePeriodId =
-        _resolveSelectedPeriodId(availablePeriods, _selectedPeriodId);
+    final effectivePeriodId = _resolveSelectedPeriodId(
+      availablePeriods,
+      _selectedPeriodId,
+    );
 
     setState(() {
       _isCalculating = true;
@@ -176,8 +175,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
 
   Future<void> _pickStartDate(AcademicPeriodModel? selectedPeriod) async {
     final now = DateTime.now();
-    final fallbackDate =
-        selectedPeriod?.internshipStartDate ?? DateTime(now.year, now.month, now.day);
+    final fallbackDate = selectedPeriod?.internshipStartDate ??
+        DateTime(now.year, now.month, now.day);
     final initial = _startDate ?? fallbackDate;
     final firstDate = DateTime(now.year - 1, 1, 1);
     final lastDate = DateTime(now.year + 3, 12, 31);
@@ -205,8 +204,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final holidays = widget.controller.calendarDays;
     final allowSat = widget.controller.allowSaturdayWorkday;
     final effectiveModeIndex = allowSat ? _workdayModeIndex : 0;
-    final effectivePeriodId =
-        _resolveSelectedPeriodId(availablePeriods, _selectedPeriodId);
+    final effectivePeriodId = _resolveSelectedPeriodId(
+      availablePeriods,
+      _selectedPeriodId,
+    );
     final selectedPeriod = _periodById(availablePeriods, effectivePeriodId);
     final effectiveStartDate =
         _startDate ?? selectedPeriod?.internshipStartDate ?? DateTime.now();

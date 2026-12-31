@@ -61,6 +61,9 @@ _GRADE_TOKEN_RE = re.compile(
 _PERSONAL_ELIGIBILITY_SIGNALS = [
     re.compile(r"\btranskriptim(?:de|i|e)?\b"),
     re.compile(r"\b(?:1|2|3|4)\s*\.\s*sınıf(?:ım|ta|tan|\s+öğrencisiyim)\b"),
+    re.compile(r"\b(?:birinci|ikinci|üçüncü|dördüncü)\s+sınıf(?:ım|ta|tayım|\s+öğrencisiyim)\b"),
+    # Validity windows of the İSG courses live in the rule engine, not in the indexed texts.
+    re.compile(r"\bi̇?sg\b.*\bgeçerli"),
     re.compile(r"\bisg\s*[12](?:'?[dtn]e?n|'?(?:im|yi|i))?\s+(?:aldım|kaldı|geçtim|notum|dersim)\b"),
     re.compile(r"\bnotum\s+(?:dc|dd|cc|cb|bb|ba|aa|ff|fd|mu)\b"),
     re.compile(r"\bdevam\s+ediyor\b.*\b(?:staj|belge|uygun)\b"),

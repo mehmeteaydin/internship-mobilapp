@@ -59,6 +59,19 @@ logger = logging.getLogger("rag_assistant.service")
 MIN_RELEVANCE_SCORE = 0.28
 MIN_LEXICAL_STEM_HITS = 1
 
+# Words that appear in almost every internship question and say nothing about its topic.
+_GENERIC_QUESTION_STEMS = expand_stems_with_synonyms(
+    tokenize_turkish(
+        "staj stajda stajımı stajyer yapabilir yapmak yapılır yapmalıyım olur olmalı olması gerekir "
+        "gerekiyor istiyorum kaç gün günü günden zaman nasıl nedir neler hangi nerede kim kadar var "
+        "yok alabilir etmek etmeliyim dönem ders dersi öğrenci üniversite bölüm miyiz almadan"
+    )
+)
+
+
+def _topic_stems(question: str) -> set[str]:
+    return expand_stems_with_synonyms(tokenize_turkish(question)) - _GENERIC_QUESTION_STEMS
+
 
 def _scopes_overlap(existing: dict[str, Any], requested: dict[str, Any]) -> bool:
     existing_all = existing.get("scope") == "ALL_ACTIVE"
@@ -106,6 +119,15 @@ def _extract_answer_snippet(content: str, question: str = "", max_chars: int = 9
         scored_lines.append((overlap, idx, line))
 
     scored_lines.sort(key=lambda item: (-item[0], item[1]))
+    topic = _topic_stems(question)
+    on_topic = [
+        item
+        for item in scored_lines
+        if topic & expand_stems_with_synonyms(tokenize_turkish(item[2]))
+    ]
+    if on_topic:
+        # Answer with the few sentences about the topic instead of filling the whole section.
+        scored_lines = on_topic[:4]
     chosen_indices: list[int] = []
     used = len(header)
     for _, idx, line in scored_lines:
@@ -549,9 +571,23 @@ class RagService:
                 match_score=round(float(top["score"]), 3),
             )
 
+        # A section that never mentions the question's own topic is not an answer to it.
+        topic = _topic_stems(safe_question)
+        if topic and not any(
+            topic & expand_stems_with_synonyms(tokenize_turkish(item["content"]))
+            for item in relevant[:1]
+        ):
+            return AssistantAskResponse(
+                status="OUT_OF_SCOPE",
+                answer=OUT_OF_SCOPE_MESSAGE,
+                citations=[],
+                conflict_detected=False,
+                pii_masked=pii_result.pii_masked,
+            )
+
         # 6) Grounded official answer (verbatim FAQ answer when matched to SSS-XX, zero-hallucination)
         best_chunks = relevant[:2]
-        citations: list[CitationItem] = []
+        citations = []
         seen_citation_keys: set[tuple[str, str]] = set()
         for item in best_chunks:
             key = (item["source_id"], item["article_no"])

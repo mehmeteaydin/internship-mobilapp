@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:staj_yardimcisi/core/services/file_download_helper.dart';
 import 'package:staj_yardimcisi/core/state/internship_flow_controller.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_colors.dart';
 import 'package:staj_yardimcisi/core/theme/erciyes_motion.dart';
@@ -38,6 +39,9 @@ class _PdfUploadDropzoneState extends State<PdfUploadDropzone> {
         allowedExtensions: const ['pdf'],
         withData: true,
       );
+      // İçerik artık bellekte; önbellekteki transkript kopyasını hemen sil.
+      await cleanupPickedFiles();
+      if (!mounted) return;
       if (result == null || result.files.isEmpty) {
         return;
       }

@@ -8,10 +8,7 @@ import 'package:staj_yardimcisi/core/widgets/tactile_button.dart';
 
 /// Canlı sunucudan alınan standart uygunluk matrisi ve aktif istisnalar.
 class RulesMatrixView extends StatelessWidget {
-  const RulesMatrixView({
-    super.key,
-    required this.controller,
-  });
+  const RulesMatrixView({super.key, required this.controller});
 
   final InternshipFlowController controller;
 
@@ -50,10 +47,7 @@ class RulesMatrixView extends StatelessWidget {
           children: [
             const Row(
               children: [
-                Icon(
-                  Icons.cloud_off_rounded,
-                  color: ErciyesColors.reviewFg,
-                ),
+                Icon(Icons.cloud_off_rounded, color: ErciyesColors.reviewFg),
                 SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -103,14 +97,17 @@ class RulesMatrixView extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.gavel_rounded, color: ErciyesColors.reviewFg),
+                  const Icon(
+                    Icons.gavel_rounded,
+                    color: ErciyesColors.reviewFg,
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Aktif İstisna: ${ov.sourceReference} (${ov.periodId})',
+                          'Aktif İstisna: ${ov.sourceReference} (${periodDisplayName(ov.periodId)})',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -229,8 +226,10 @@ class _MatrixRowCard extends StatelessWidget {
             children: [
               for (final p in row.periods)
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: ErciyesColors.surface,
                     borderRadius: BorderRadius.circular(10),
@@ -240,7 +239,7 @@ class _MatrixRowCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '${p.periodId}: ',
+                        '${periodDisplayName(p.periodId)}: ',
                         style: const TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w700,

@@ -407,7 +407,7 @@ export const adminApi = {
       mockStore.auditLogs.unshift({
         id: `audit-${Date.now()}`,
         admin_id: mockStore.admin.email,
-        action: "rules.published",
+        action: "rule_set.published",
         entity_type: "rule_sets",
         entity_id: target.id,
         payload_summary: {

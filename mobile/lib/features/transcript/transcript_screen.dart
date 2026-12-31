@@ -10,10 +10,7 @@ import 'package:staj_yardimcisi/features/transcript/widgets/snapshot_confirmatio
 
 /// 3 adımlı akıcı transkript analiz ve uygunluk değerlendirme ekranı.
 class TranscriptScreen extends StatefulWidget {
-  const TranscriptScreen({
-    super.key,
-    required this.controller,
-  });
+  const TranscriptScreen({super.key, required this.controller});
 
   final InternshipFlowController controller;
 
@@ -23,6 +20,7 @@ class TranscriptScreen extends StatefulWidget {
 
 class _TranscriptScreenState extends State<TranscriptScreen> {
   int _activeStep = 0;
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
@@ -34,9 +32,17 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   void _goToStep(int step) {
     HapticFeedback.selectionClick();
     setState(() => _activeStep = step);
+    // Yeni adım, önceki adımın kaydırma konumundan değil baştan açılsın.
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
   @override
@@ -46,6 +52,7 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
     final hasResult = c.eligibilityResult != null;
 
     return ListView(
+      controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 114),
       children: [
         _StepProgressStrip(
@@ -76,7 +83,9 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
   }
 
   Widget _buildStepBody(BuildContext context, InternshipFlowController c) {
-    if (_activeStep == 1 && c.hasTranscriptSession && c.parsedSnapshot != null) {
+    if (_activeStep == 1 &&
+        c.hasTranscriptSession &&
+        c.parsedSnapshot != null) {
       return KeyedSubtree(
         key: const ValueKey('step-confirm'),
         child: SnapshotConfirmationCard(
@@ -113,6 +122,7 @@ class _TranscriptScreenState extends State<TranscriptScreen> {
           result: c.eligibilityResult!,
           isAuthorized: c.isDocumentAuthorized,
           isExpired: c.documentAuthorizationExpired,
+          isRulesChanged: c.documentRulesChanged,
           remainingDuration: c.documentAuthorizationRemaining,
           onGoToCalendar: () => c.setTabIndex(1),
           onGoToDocuments: () => c.setTabIndex(3),
