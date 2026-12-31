@@ -4,6 +4,7 @@ import io
 import re
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
 import pymupdf
 
@@ -222,16 +223,16 @@ def _extract_document_date(folded_lines: list[str], folded_full: str) -> date | 
 
 
 def _group_words_into_rows(
-    words: list[tuple[object, ...]],
+    words: list[tuple[Any, ...]],
     *,
     y_tolerance: float = 3.0,
-) -> list[tuple[float, list[tuple[object, ...]]]]:
+) -> list[tuple[float, list[tuple[Any, ...]]]]:
     if not words:
         return []
     sorted_words = sorted(words, key=lambda w: (round(float(w[1]), 1), float(w[0])))
-    rows: list[tuple[float, list[tuple[object, ...]]]] = []
+    rows: list[tuple[float, list[tuple[Any, ...]]]] = []
     current_y = float(sorted_words[0][1])
-    current_row: list[tuple[object, ...]] = [sorted_words[0]]
+    current_row: list[tuple[Any, ...]] = [sorted_words[0]]
 
     for word in sorted_words[1:]:
         wy = float(word[1])
@@ -253,7 +254,8 @@ def _extract_structured_lines(doc: pymupdf.Document) -> tuple[list[str], str]:
     raw_lines: list[str] = []
     full_text_parts: list[str] = []
 
-    for page in doc:
+    for page_index in range(doc.page_count):
+        page = doc.load_page(page_index)
         page_text = page.get_text("text")
         full_text_parts.append(page_text)
 
@@ -360,6 +362,8 @@ class ParsedTranscriptResult:
     snapshot: TranscriptSnapshot
     low_confidence_fields: list[str]
     warnings: list[str]
+    # Set only when the transcript's own terms/date contradict the printed class year.
+    computed_class_year: int | None = None
 
 
 def _build_match_rules(
@@ -410,10 +414,11 @@ def _match_line_course(
     compact_upper = re.sub(r"(\b[A-Z]{2,5})\s+(\d{2,4}\b)", r"\1\2", upper_folded)
     name_folded = _fold_name(raw_line)
 
-    for course_type, code_pairs, name_pairs in (
+    candidates: tuple[tuple[CourseType, list[tuple[str, str]], list[tuple[str, str]]], ...] = (
         ("ISG2", isg2_codes, isg2_names),
         ("ISG1", isg1_codes, isg1_names),
-    ):
+    )
+    for course_type, code_pairs, name_pairs in candidates:
         for norm_code, display_code in code_pairs:
             pattern = re.compile(rf"(?<![A-Z0-9]){re.escape(norm_code)}(?![A-Z0-9])")
             match = pattern.search(compact_upper)
@@ -746,9 +751,11 @@ def parse_transcript_pdf(
 
     warnings = [*isg1_warnings, *isg2_warnings]
     doc_date = _extract_document_date(folded_lines, folded_full)
+    computed_class_year: int | None = None
     if class_year_confidence == "HIGH":
         inconsistency_reason: str | None = None
         if observed_max_year is not None and observed_max_year > class_year:
+            computed_class_year = observed_max_year
             inconsistency_reason = (
                 f"Transkriptte yazan sınıf düzeyi ({class_year}) ile gözlenen en yüksek "
                 f"dönem yılı ({observed_max_year}) tutarsız görünüyor; lütfen sınıfınızı kontrol edin."
@@ -761,6 +768,7 @@ def parse_transcript_pdf(
             doc_acad_start = doc_date.year if doc_date.month >= 9 else doc_date.year - 1
             expected_from_doc = max(1, min(10, doc_acad_start - min_calendar_year + 1))
             if expected_from_doc != class_year and doc_acad_start >= observed_max_calendar_year:
+                computed_class_year = expected_from_doc
                 inconsistency_reason = (
                     f"Belge tarihi ({doc_date.strftime('%d.%m.%Y')}) ve son ders dönemine göre "
                     f"hesaplanan sınıf ({expected_from_doc}) ile transkriptte yazan sınıf düzeyi "
@@ -788,4 +796,5 @@ def parse_transcript_pdf(
         snapshot=snapshot,
         low_confidence_fields=low_confidence_fields,
         warnings=warnings,
+        computed_class_year=computed_class_year,
     )

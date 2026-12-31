@@ -4,13 +4,6 @@ import re
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
-ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
-
-
-def istanbul_today() -> date:
-    """Return today's calendar date in Europe/Istanbul."""
-    return datetime.now(ISTANBUL_TZ).date()
-
 from app.modules.rules_engine.schemas import (
     ActiveProfile,
     CourseTerm,
@@ -25,6 +18,14 @@ from app.modules.rules_engine.schemas import (
     StudentEligibilityInput,
 )
 
+ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def istanbul_today() -> date:
+    """Return today's calendar date in Europe/Istanbul."""
+    return datetime.now(ISTANBUL_TZ).date()
+
+
 _PERIOD_ID_RE = re.compile(r"^Y([1-9]\d*)_(SEM|SUM)$")
 
 _PASSED_GRADES = {"AA", "BA", "BB", "CB", "CC", "G"}
@@ -34,8 +35,8 @@ _EXEMPT_GRADES = {"MU", "ET"}
 _IN_PROGRESS_TOKENS = {"IN_PROGRESS", "DEVAM EDIYOR", "DEVAM", "SURUYOR"}
 
 _INFORMATIONAL_LIMITS_NOTE = (
-    "Dönem staj limitleri (SEM max 1, SUM max 2, Y1_SUM max 1) yalnızca bilgilendirme amaçlıdır; "
-    "MVP kapsamında geçmiş/tamamlanmış staj (STJ) sayımı yapılmaz."
+    "Dönem başına staj sayısı sınırları yalnızca bilgilendirme amaçlıdır; "
+    "daha önce tamamladığınız stajlar bu hesapta sayılmaz."
 )
 
 
@@ -229,7 +230,7 @@ def evaluate_eligibility(
         is_review_profile = True
         if student.only_internship_remaining:
             warnings.append(
-                "Sadece stajı kalan öğrenci profili MVP kapsamında Bölüm Staj Komisyonu incelemesine yönlendirilir."
+                "Sadece stajı kalan öğrenciler Bölüm Staj Komisyonu incelemesine yönlendirilir."
             )
         if cat1 == "AMBIGUOUS" or cat2 == "AMBIGUOUS":
             warnings.append(
@@ -290,7 +291,7 @@ def evaluate_eligibility(
                     period_type=period_type,
                     status="NOT_ELIGIBLE",
                     max_count_info=0,
-                    reason="1. sınıf Sömestr (Y1_SEM) mutlak yasaktır (Özel Kural).",
+                    reason="1. sınıfın sömestr tatilinde staj yapılamaz.",
                 )
             )
             continue
@@ -358,7 +359,7 @@ def evaluate_eligibility(
                 base_reason = (
                     "Koşullu simülasyon: İSG 2 geçilirse süresiz uygun (resmî belge üretilemez)."
                     if is_conditional
-                    else "İSG 2 geçiş sonrası ilk uygun dönemden itibaren süresiz uygundur (retroactive=false)."
+                    else "İSG 2 geçiş sonrası ilk uygun dönemden itibaren süresiz uygundur; geriye dönük staj açılamaz."
                 )
             else:
                 base_reason = "İSG 2 geçişi öncesi dönem; geriye dönük staj açılamaz."
@@ -406,7 +407,7 @@ def evaluate_eligibility(
                         period_type=period_type,
                         status=override.status,
                         max_count_info=eff_max,
-                        reason=f"Override ({override.override_id}): {override.reason}",
+                        reason=f"Komisyon kararı: {override.reason}",
                         overridden_by=override.override_id,
                     )
                 )

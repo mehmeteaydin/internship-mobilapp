@@ -107,7 +107,7 @@ async def test_public_active_rules_and_flowchart_404_when_empty_and_200_when_pub
     pub_resp = await ac.post(
         f"/api/v1/admin/rules/{draft_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Bölüm Staj Komisyonu (Karar 2026/01)"},
+        json={"approved_by": "Bölüm Staj Komisyonu (Karar 2026/01)", "lock_version": 1},
     )
     assert pub_resp.status_code == 200
 
@@ -178,7 +178,7 @@ async def test_rule_draft_lifecycle_optimistic_locking_simulate_publish_and_audi
     base_pub = await ac.post(
         f"/api/v1/admin/rules/{base_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Komisyon 2026/01"},
+        json={"approved_by": "Komisyon 2026/01", "lock_version": 1},
     )
     assert base_pub.status_code == 200
 
@@ -251,7 +251,7 @@ async def test_rule_draft_lifecycle_optimistic_locking_simulate_publish_and_audi
     pub_resp = await ac.post(
         f"/api/v1/admin/rules/{draft_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Bölüm Staj Komisyonu (Karar 2026/02)"},
+        json={"approved_by": "Bölüm Staj Komisyonu (Karar 2026/02)", "lock_version": 2},
     )
     assert pub_resp.status_code == 200
     assert pub_resp.json()["status"] == "PUBLISHED"
@@ -341,7 +341,7 @@ async def test_rollback_creates_new_published_version_without_mutating_history(
     await ac.post(
         f"/api/v1/admin/rules/{v1_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Karar 1"},
+        json={"approved_by": "Karar 1", "lock_version": 1},
     )
 
     # Create & publish v2.0.0 without overrides
@@ -356,7 +356,7 @@ async def test_rollback_creates_new_published_version_without_mutating_history(
     await ac.post(
         f"/api/v1/admin/rules/{v2_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Karar 2"},
+        json={"approved_by": "Karar 2", "lock_version": 1},
     )
 
     # Create a draft to ensure rollback to a DRAFT is blocked
@@ -583,7 +583,7 @@ async def test_t09_publish_strips_draft_suffix_and_rejects_duplicate_version_tag
     pub1 = await ac.post(
         f"/api/v1/admin/rules/{d1_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Staj Komisyonu"},
+        json={"approved_by": "Staj Komisyonu", "lock_version": 1},
     )
     assert pub1.status_code == 200
     assert pub1.json()["version_tag"] == "v3.2.0"
@@ -604,7 +604,7 @@ async def test_t09_publish_strips_draft_suffix_and_rejects_duplicate_version_tag
     pub2 = await ac.post(
         f"/api/v1/admin/rules/{d2_id}/publish",
         headers=auth_headers,
-        json={"approved_by": "Staj Komisyonu"},
+        json={"approved_by": "Staj Komisyonu", "lock_version": 1},
     )
     assert pub2.status_code == 409
     assert pub2.json()["code"] == "RULE_VERSION_ALREADY_EXISTS"

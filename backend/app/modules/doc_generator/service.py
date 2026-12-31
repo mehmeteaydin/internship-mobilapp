@@ -5,26 +5,7 @@ import hmac
 import re
 import uuid
 import weakref
-from datetime import date as DateType
 from pathlib import Path
-
-_LIBREOFFICE_SEMAPHORES: weakref.WeakKeyDictionary[
-    asyncio.AbstractEventLoop, dict[int, asyncio.Semaphore]
-] = weakref.WeakKeyDictionary()
-
-
-def _get_libreoffice_semaphore(limit: int) -> asyncio.Semaphore:
-    effective_limit = max(1, limit)
-    loop = asyncio.get_running_loop()
-    per_loop = _LIBREOFFICE_SEMAPHORES.get(loop)
-    if per_loop is None:
-        per_loop = {}
-        _LIBREOFFICE_SEMAPHORES[loop] = per_loop
-    sem = per_loop.get(effective_limit)
-    if sem is None:
-        sem = asyncio.Semaphore(effective_limit)
-        per_loop[effective_limit] = sem
-    return sem
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -54,6 +35,24 @@ from app.modules.doc_generator.renderer import (
 from app.modules.doc_generator.schemas import DocumentGenerateRequest
 from app.modules.rules_engine.evaluator import istanbul_today
 from app.modules.rules_engine.service import RulesEngineService
+
+_LIBREOFFICE_SEMAPHORES: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, dict[int, asyncio.Semaphore]
+] = weakref.WeakKeyDictionary()
+
+
+def _get_libreoffice_semaphore(limit: int) -> asyncio.Semaphore:
+    effective_limit = max(1, limit)
+    loop = asyncio.get_running_loop()
+    per_loop = _LIBREOFFICE_SEMAPHORES.get(loop)
+    if per_loop is None:
+        per_loop = {}
+        _LIBREOFFICE_SEMAPHORES[loop] = per_loop
+    sem = per_loop.get(effective_limit)
+    if sem is None:
+        sem = asyncio.Semaphore(effective_limit)
+        per_loop[effective_limit] = sem
+    return sem
 
 
 def _sanitize_filename_part(raw: str) -> str:
@@ -466,7 +465,18 @@ class DocumentGeneratorService:
                 )
                 else 5
             )
-            calc = await AcademicCalendarService(self.db).calculate_dates(
+            calendar_service = AcademicCalendarService(self.db)
+            if await calendar_service.find_period(payload.period_id) is None:
+                raise ApiError(
+                    status_code=422,
+                    code="PERIOD_NOT_DEFINED",
+                    message=(
+                        f"'{payload.period_id}' dönemi akademik takvimde tanımlı değil; "
+                        "bu dönem için belge oluşturulamaz."
+                    ),
+                    details={"period_id": payload.period_id},
+                )
+            calc = await calendar_service.calculate_dates(
                 CalculateDatesRequest(
                     start_date=payload.start_date,
                     target_work_days=payload.work_days,

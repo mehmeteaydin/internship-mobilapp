@@ -3,14 +3,13 @@ from __future__ import annotations
 import copy
 import re
 import uuid
-from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ApiError
 from app.modules.admin_auth.audit import write_audit_log
-from app.modules.rules_engine.evaluator import evaluate_eligibility
+from app.modules.rules_engine.evaluator import evaluate_eligibility, istanbul_today
 from app.modules.rules_engine.flowchart import compile_flowchart
 from app.modules.rules_engine.models import CourseAlias, RuleSet
 from app.modules.rules_engine.schemas import (
@@ -73,7 +72,7 @@ class RulesEngineService:
 
     def build_active_response(self, rs: RuleSet) -> ActiveRuleSetResponse:
         config = RuleConfigV31.model_validate(rs.config_json)
-        eval_date = date.today()
+        eval_date = istanbul_today()
         matrix_rows: list[StandardMatrixRow] = []
 
         for profile in STANDARD_SIMULATION_PROFILES:
@@ -171,7 +170,7 @@ class RulesEngineService:
             if resolved_academic_year is None:
                 resolved_academic_year = published.academic_year
 
-        effective_from = payload.effective_from or date.today()
+        effective_from = payload.effective_from or istanbul_today()
         effective_until = payload.effective_until
         if effective_until is not None and effective_until < effective_from:
             raise ApiError(
@@ -309,7 +308,7 @@ class RulesEngineService:
                 message="Yalnızca taslak (DRAFT) durumundaki sürümler yayınlanabilir.",
             )
 
-        if payload.lock_version is not None and rs.lock_version != payload.lock_version:
+        if rs.lock_version != payload.lock_version:
             raise ApiError(
                 status_code=409,
                 code="RULE_LOCK_CONFLICT",
@@ -343,7 +342,7 @@ class RulesEngineService:
         if prev is not None and prev.id != rs.id:
             prev_id = prev.id
             prev.status = "ARCHIVED"
-            prev.effective_until = prev.effective_until or date.today()
+            prev.effective_until = prev.effective_until or istanbul_today()
             # Flush archive transition first so partial unique index on PUBLISHED stays valid.
             await self.db.flush()
 
@@ -401,7 +400,7 @@ class RulesEngineService:
         if prev is not None:
             prev_id = prev.id
             prev.status = "ARCHIVED"
-            prev.effective_until = prev.effective_until or date.today()
+            prev.effective_until = prev.effective_until or istanbul_today()
             await self.db.flush()
 
         new_rs = RuleSet(
@@ -411,7 +410,7 @@ class RulesEngineService:
             config_json=copy.deepcopy(source.config_json),
             status="PUBLISHED",
             lock_version=1,
-            effective_from=date.today(),
+            effective_from=istanbul_today(),
             effective_until=None,
             created_by=admin_id,
             approved_by=f"Rollback ({source.version_tag})",

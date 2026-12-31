@@ -5,8 +5,6 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-_TARGET_PERIOD_RE = re.compile(r"^Y([1-9]|10)_(SEM|SUM)$")
-
 from app.modules.rules_engine.schemas import (
     ActiveProfile,
     CourseTerm,
@@ -14,6 +12,8 @@ from app.modules.rules_engine.schemas import (
     EligibilityStatus,
     PeriodEvaluation,
 )
+
+_TARGET_PERIOD_RE = re.compile(r"^Y([1-9]|10)_(SEM|SUM)$")
 
 ConfidenceLevel = Literal["HIGH", "MEDIUM", "LOW"]
 TranscriptSourceFormat = Literal["E_DEVLET", "OBS", "UNKNOWN"]
@@ -91,6 +91,8 @@ class EligibilityEvaluateResponse(BaseModel):
     document_authorization_token: str | None = None
     document_token_expires_in_seconds: int | None = None
     eligible_period_ids: list[str]
+    # Subset of eligible periods an official form can be issued for right now.
+    document_period_ids: list[str] = Field(default_factory=list)
     periods: list[PeriodEvaluation]
     assumptions: list[str]
     warnings: list[str]

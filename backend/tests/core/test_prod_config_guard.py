@@ -8,7 +8,6 @@ from pydantic import ValidationError
 from app.core.config import Settings
 from app.main import create_app
 
-
 _STRONG_JWT = "a" * 32
 _STRONG_HMAC = "b" * 32
 

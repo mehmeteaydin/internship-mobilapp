@@ -13,6 +13,8 @@ BACKEND_DIR = REPO_ROOT / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+
 from app.core.config import Settings  # noqa: E402
 from app.core.database import get_db  # noqa: E402
 from app.core.db_models import Base, RagBase  # noqa: E402
@@ -24,7 +26,6 @@ from app.modules.doc_generator.models import DocumentTemplate  # noqa: E402
 from app.modules.rag_assistant.deps import get_rag_db  # noqa: E402
 from app.modules.rag_assistant.models import RagDocument, RagSource  # noqa: E402
 from app.modules.rules_engine.models import CourseAlias, RuleSet  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
 from scripts.seed_dev_data import seed_dev_data  # noqa: E402
 
 

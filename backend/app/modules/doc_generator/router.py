@@ -106,7 +106,7 @@ async def download_template(
     _: AdminUser = Depends(get_current_admin),
 ) -> Response:
     service = DocumentGeneratorService(db, settings)
-    _, data, filename, media_type = await service.download_template(template_id)
+    _template, data, filename, media_type = await service.download_template(template_id)
     return Response(
         content=data,
         media_type=media_type,

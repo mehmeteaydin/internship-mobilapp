@@ -99,7 +99,7 @@ def register_exception_handlers(app: FastAPI) -> None:
             code=code,
             message=message,
             details=details if isinstance(details, dict) else None,
-            headers=exc.headers,
+            headers=dict(exc.headers) if exc.headers else None,
         )
 
     @app.exception_handler(RequestValidationError)

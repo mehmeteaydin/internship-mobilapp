@@ -67,13 +67,13 @@ def compile_flowchart(
             f"{o.profile_scope} Y{o.academic_year_index}_{o.period_type}->{o.status}"
             for o in overrides
         )
-        override_label = f"Aktif period_overrides ({len(overrides)} adet): {ov_summary}"
+        override_label = f"Aktif dönem istisnaları ({len(overrides)} adet): {ov_summary}"
         mermaid_overrides = "; ".join(
             f"{o.profile_scope} Y{o.academic_year_index}_{o.period_type} -> {o.status}"
             for o in overrides
         )
     else:
-        override_label = "Aktif period_overrides: Yok"
+        override_label = "Aktif dönem istisnaları: Yok"
         mermaid_overrides = "Yok"
 
     saturday_label = "Açık" if config.global_toggles.allow_saturday_workday else "Kapalı"
@@ -97,7 +97,7 @@ def compile_flowchart(
         FlowchartNode(
             id="p_isg2",
             position={"x": 610, "y": 100},
-            data={"label": f"UYGUN (İSG 2): Geçiş sonrası süresiz (SEM max {sem_max} | SUM max {sum_max})"},
+            data={"label": f"UYGUN (İSG 2): Geçiş sonrası süresiz (Sömestr en fazla {sem_max} | Yaz en fazla {sum_max})"},
             style={**_NODE_STYLES["success"], "width": 280},
         ),
         FlowchartNode(
@@ -110,7 +110,7 @@ def compile_flowchart(
             id="r_y1f",
             position={"x": 20, "y": 325},
             data={
-                "label": f"1. Sınıf Güz: Y1_SEM YASAK | Y1_SUM Max {y1_sum_max} (Özel) | Y2_SEM {sem_max} | Y2_SUM {sum_max}"
+                "label": f"1. sınıfta geçti: 1. Sınıf Sömestr YASAK | 1. Sınıf Yaz {y1_sum_max} | 2. Sınıf Sömestr {sem_max} | 2. Sınıf Yaz {sum_max}"
             },
             style={**_NODE_STYLES["warning"], "width": 240},
         ),
@@ -118,7 +118,7 @@ def compile_flowchart(
             id="r_nf",
             position={"x": 280, "y": 325},
             data={
-                "label": f"N >= 2 Güz/Bahar: N..N+{validity_years - 1} Yılları (SEM max {sem_max} | SUM max {sum_max})"
+                "label": f"2. sınıf ve sonrası: geçtiği yıl + {validity_years - 1} yıl (Sömestr en fazla {sem_max} | Yaz en fazla {sum_max})"
             },
             style={**_NODE_STYLES["success"], "width": 255},
         ),
@@ -131,7 +131,7 @@ def compile_flowchart(
         FlowchartNode(
             id="r_cond",
             position={"x": 880, "y": 230},
-            data={"label": "KOŞULLU: CONDITIONAL_ELIGIBLE (Belge Üretilemez)"},
+            data={"label": "KOŞULLU UYGUN (Belge Üretilemez)"},
             style={**_NODE_STYLES["warning"], "width": 250},
         ),
         FlowchartNode(
@@ -143,13 +143,13 @@ def compile_flowchart(
         FlowchartNode(
             id="r_rev",
             position={"x": 880, "y": 335},
-            data={"label": "İNCELEME: REVIEW_REQUIRED (Komisyona Yönlendir)"},
+            data={"label": "KOMİSYON İNCELEMESİ"},
             style={**_NODE_STYLES["warning"], "width": 250},
         ),
         FlowchartNode(
             id="r_no",
             position={"x": 580, "y": 445},
-            data={"label": f"YASAK: {config.undefined_period_policy} (Tüm Dönemler Kapalı)"},
+            data={"label": "UYGUN DEĞİL (Tüm Dönemler Kapalı)"},
             style={**_NODE_STYLES["danger"], "width": 260},
         ),
         FlowchartNode(
@@ -170,8 +170,8 @@ def compile_flowchart(
         FlowchartEdge(id="e-start-isg2", source="start", target="q_isg2", animated=True),
         FlowchartEdge(id="e-isg2-yes", source="q_isg2", target="p_isg2", label="Evet"),
         FlowchartEdge(id="e-isg2-no", source="q_isg2", target="q_isg1", label="Hayır"),
-        FlowchartEdge(id="e-isg1-y1", source="q_isg1", target="r_y1f", label="N = 1"),
-        FlowchartEdge(id="e-isg1-nf", source="q_isg1", target="r_nf", label="N >= 2"),
+        FlowchartEdge(id="e-isg1-y1", source="q_isg1", target="r_y1f", label="1. sınıf"),
+        FlowchartEdge(id="e-isg1-nf", source="q_isg1", target="r_nf", label="2. sınıf ve sonrası"),
         FlowchartEdge(id="e-isg1-no", source="q_isg1", target="q_cond", label="Hayır"),
         FlowchartEdge(id="e-cond-yes", source="q_cond", target="r_cond", label="Evet"),
         FlowchartEdge(id="e-cond-no", source="q_cond", target="q_rev", label="Hayır"),
@@ -187,7 +187,7 @@ def compile_flowchart(
         [
             "flowchart TD",
             f'    Start(["{config.title} (v{config.schema_version})"]) --> Q_ISG2{{"İSG 2 Kesin Başarılı mı?"}}',
-            f'    Q_ISG2 -- "Evet" --> P_ISG2["UYGUN: Süresiz (SEM max {sem_max} / SUM max {sum_max})"]',
+            f'    Q_ISG2 -- "Evet" --> P_ISG2["UYGUN: Süresiz (Sömestr en fazla {sem_max} / Yaz en fazla {sum_max})"]',
             f'    Q_ISG2 -- "Hayır" --> Q_ISG1{{"İSG 1 Kesin Başarılı mı? ({validity_years} yıl)"}}',
             f'    Q_ISG1 -- "N=1" --> R_Y1["Y1_SEM: YASAK | Y1_SUM: Max {y1_sum_max} | Y2_SUM: Max {sum_max}"]',
             f'    Q_ISG1 -- "N>=2" --> R_NF["N..N+{validity_years - 1} Penceresi (SEM {sem_max} / SUM {sum_max})"]',

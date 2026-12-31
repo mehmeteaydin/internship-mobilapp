@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from functools import lru_cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     admin_refresh_token_expire_days: int = 7
     admin_refresh_cookie_name: str = "staj_admin_refresh"
     admin_refresh_cookie_secure: bool = False
-    admin_refresh_cookie_samesite: str = "lax"
+    admin_refresh_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     admin_refresh_cookie_path: str = "/api/v1/admin/auth"
 
     hmac_active_kid: str = "v1"

@@ -20,7 +20,6 @@ from app.modules.academic_calendar.schemas import (
     CalculateDatesResponse,
     CalendarDayCreateRequest,
     CalendarDayPatchRequest,
-    DayType,
 )
 from app.modules.admin_auth.audit import write_audit_log
 from app.modules.rules_engine.evaluator import istanbul_today
@@ -44,6 +43,9 @@ class AcademicCalendarService:
             AcademicPeriod.period_type.asc(),
         )
         return list((await self.db.execute(stmt)).scalars().all())
+
+    async def find_period(self, period_id: str) -> AcademicPeriod | None:
+        return await self.db.get(AcademicPeriod, period_id)
 
     async def get_period_or_404(self, period_id: str) -> AcademicPeriod:
         period = await self.db.get(AcademicPeriod, period_id)

@@ -51,10 +51,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: backend/requirements*.txt
+          cache-dependency-path: backend/requirements*
 
       - name: Install backend dependencies
-        run: pip install -r requirements-dev.txt
+        run: pip install -r requirements-dev.txt -c requirements.lock
 
       - name: Run Alembic migrations
         run: alembic upgrade head
@@ -63,11 +63,9 @@ jobs:
         run: alembic check
 
       - name: Lint with ruff
-        continue-on-error: true
         run: ruff check app scripts tests
 
       - name: Type-check with mypy
-        continue-on-error: true
         run: mypy app
 
       - name: Install LibreOffice for PDF rendering tests
@@ -108,9 +106,8 @@ jobs:
         run: npx vite build
 
   mobile:
-    name: Mobile (Flutter — non-blocking until K-08/K-09)
+    name: Mobile (Flutter)
     runs-on: ubuntu-latest
-    continue-on-error: true
 
     defaults:
       run:
@@ -137,11 +134,9 @@ jobs:
         run: flutter pub get
 
       - name: Analyze Flutter code
-        continue-on-error: true
         run: flutter analyze
 
       - name: Run Flutter tests
-        continue-on-error: true
         run: flutter test
 
       - name: Build debug APK

@@ -4,13 +4,13 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
-from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from alembic import command
 from app.modules.doc_generator.models import DocumentTemplate
 from app.modules.rules_engine.models import RuleSet
 from tests.core.conftest import BACKEND_DIR
