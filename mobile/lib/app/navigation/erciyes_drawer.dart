@@ -6,10 +6,7 @@ import 'package:staj_yardimcisi/core/widgets/erciyes_crest.dart';
 
 /// Sol hamburger menüden açılan kurumsal gezinme çekmecesi.
 class ErciyesDrawer extends StatelessWidget {
-  const ErciyesDrawer({
-    super.key,
-    required this.controller,
-  });
+  const ErciyesDrawer({super.key, required this.controller});
 
   final InternshipFlowController controller;
 
@@ -46,9 +43,7 @@ class ErciyesDrawer extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 48, 20, 22),
             decoration: const BoxDecoration(
               color: ErciyesColors.navyDeep,
-              borderRadius: BorderRadius.only(
-                bottomRight: Radius.circular(24),
-              ),
+              borderRadius: BorderRadius.only(bottomRight: Radius.circular(24)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -85,8 +80,10 @@ class ErciyesDrawer extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: const Color(0x22FFFFFF),
                     borderRadius: BorderRadius.circular(999),
@@ -151,8 +148,9 @@ class ErciyesDrawer extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(16),
+          SafeArea(
+            top: false,
+            minimum: const EdgeInsets.all(16),
             child: Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -220,7 +218,8 @@ class _DrawerTile extends StatelessWidget {
             style: TextStyle(
               fontSize: 13.5,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: selected ? ErciyesColors.navyDeep : ErciyesColors.inkPrimary,
+              color:
+                  selected ? ErciyesColors.navyDeep : ErciyesColors.inkPrimary,
             ),
           ),
           onTap: onTap,

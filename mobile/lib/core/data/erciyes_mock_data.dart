@@ -582,8 +582,8 @@ abstract final class ErciyesMockData {
   static const List<String> quickQuestions = [
     'Başvuru evraklarını en geç kaç gün önce teslim etmeliyim?',
     'Cumartesi günleri staj iş günü olarak sayılıyor mu?',
-    'İSG-1 ve İSG-2 derslerinin staj geçerlilik süresi nedir?',
-    'Arefe ve yarım gün tatiller iş gününden düşülür mü?',
+    'İSG dersini almadan staj yapabilir miyim?',
+    'Uzaktan staj yapabilir miyim?',
     '3. sınıfta sömestr ve yaz stajı uygunluğum nedir?',
   ];
 }

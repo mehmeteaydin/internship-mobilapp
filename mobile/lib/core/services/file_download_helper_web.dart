@@ -40,3 +40,7 @@ Future<bool> shareSavedFile({
 }) async {
   return false;
 }
+
+Future<void> cleanupTemporaryExports() async {}
+
+Future<void> cleanupPickedFiles() async {}

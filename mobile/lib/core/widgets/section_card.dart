@@ -86,11 +86,17 @@ class SmoothExpandableCard extends StatefulWidget {
   final bool initiallyExpanded;
 
   @override
-  State<SmoothExpandableCard> createState() => _SmoothExpandableCardState();
+  State<SmoothExpandableCard> createState() => SmoothExpandableCardState();
 }
 
-class _SmoothExpandableCardState extends State<SmoothExpandableCard> {
+class SmoothExpandableCardState extends State<SmoothExpandableCard> {
   late bool _expanded = widget.initiallyExpanded;
+
+  bool get isExpanded => _expanded;
+
+  void expand() {
+    if (!_expanded) setState(() => _expanded = true);
+  }
 
   void _toggle() {
     HapticFeedback.selectionClick();
@@ -162,14 +168,12 @@ class _SmoothExpandableCardState extends State<SmoothExpandableCard> {
             secondChild: Column(
               children: [
                 const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: widget.child,
-                ),
+                Padding(padding: const EdgeInsets.all(16), child: widget.child),
               ],
             ),
-            crossFadeState:
-                _expanded ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+            crossFadeState: _expanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
             duration: ErciyesMotion.normal,
             sizeCurve: ErciyesMotion.standard,
           ),

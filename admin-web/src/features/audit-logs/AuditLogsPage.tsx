@@ -12,17 +12,33 @@ import { formatApiError } from "../auth/AuthContext";
 
 const PAGE_SIZE = 20;
 
-const ACTION_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+// Values must equal the action codes written by the backend audit log.
+export const ACTION_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "", label: "Tümü" },
-  { value: "rules.published", label: "Kural Yayınlandı" },
-  { value: "rules.draft_created", label: "Taslak Oluşturuldu" },
-  { value: "rules.draft_updated", label: "Taslak Güncellendi" },
-  { value: "rules.draft_deleted", label: "Taslak Silindi" },
-  { value: "rules.rollback_published", label: "Eski Sürüme Dönüldü" },
+  { value: "rule_set.published", label: "Kural Yayınlandı" },
+  { value: "rule_set.draft_created", label: "Taslak Oluşturuldu" },
+  { value: "rule_set.draft_updated", label: "Taslak Güncellendi" },
+  { value: "rule_set.draft_deleted", label: "Taslak Silindi" },
+  { value: "rule_set.rolled_back", label: "Eski Sürüme Dönüldü" },
+  { value: "academic_period.created", label: "Dönem Eklendi" },
+  { value: "academic_period.updated", label: "Dönem Güncellendi" },
+  { value: "academic_period.deleted", label: "Dönem Silindi" },
+  { value: "calendar_day.created", label: "Tatil Eklendi" },
+  { value: "calendar_day.updated", label: "Tatil Güncellendi" },
+  { value: "calendar_day.deleted", label: "Tatil Silindi" },
+  { value: "course_alias.created", label: "Ders Takma Adı Eklendi" },
+  { value: "course_alias.updated", label: "Ders Takma Adı Güncellendi" },
+  { value: "course_alias.deleted", label: "Ders Takma Adı Silindi" },
+  { value: "template.uploaded", label: "Şablon Yüklendi" },
+  { value: "template.activated", label: "Şablon Etkinleştirildi" },
+  { value: "template.archived", label: "Şablon Arşivlendi" },
   { value: "rag.source_created", label: "Kaynak Eklendi" },
   { value: "rag.source_archived", label: "Kaynak Arşivlendi" },
   { value: "rag.source_synced_url", label: "Kaynak Eşitlendi" },
   { value: "rag.reindex_enqueued", label: "Yeniden İndeksleme Başlatıldı" },
+  { value: "admin.login", label: "Yönetici Girişi" },
+  { value: "admin.logout", label: "Yönetici Çıkışı" },
+  { value: "admin.refresh_reuse_detected", label: "Şüpheli Oturum Yenileme" },
 ];
 
 const ENTITY_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [

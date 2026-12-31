@@ -13,6 +13,7 @@ import {
   type PeriodOverride,
   type RuleConfigV31,
 } from "./schema";
+import { periodLabel, statusLabel } from "@/lib/labels";
 
 const LazyFlowchartCanvas = lazy(() =>
   import("@/features/flowchart-viewer/FlowchartViewerPage").then((m) => ({
@@ -321,7 +322,7 @@ export function RuleMatrixPage({
               />
             </div>
             <div>
-              <Label>1. Sınıf Yaz (`Y1_SUM`) Max</Label>
+              <Label>1. Sınıf Yaz Max Staj</Label>
               <Input
                 type="number"
                 min={0}
@@ -339,7 +340,7 @@ export function RuleMatrixPage({
               />
             </div>
             <div className="flex flex-col justify-end">
-              <Badge variant="danger">Y1_SEM: Mutlak Yasak (Değiştirilemez)</Badge>
+              <Badge variant="danger">1. Sınıf Sömestr: her zaman yasak</Badge>
             </div>
           </CardContent>
         </Card>
@@ -385,7 +386,7 @@ export function RuleMatrixPage({
                       <Badge variant="info">{ov.profile_scope}</Badge>
                     </td>
                     <td className="py-2 pr-3 font-medium">
-                      Y{ov.academic_year_index}_{ov.period_type}
+                      {periodLabel(`Y${ov.academic_year_index}_${ov.period_type}`)}
                     </td>
                     <td className="py-2 pr-3">
                       <Badge
@@ -397,7 +398,7 @@ export function RuleMatrixPage({
                               : "warning"
                         }
                       >
-                        {ov.status}
+                        {statusLabel(ov.status)}
                       </Badge>
                     </td>
                     <td className="py-2 pr-3 text-xs">
@@ -451,10 +452,10 @@ export function RuleMatrixPage({
                 <th className="py-2 pr-3">Öğrenci İSG Profili</th>
                 {years.flatMap((y) => [
                   <th key={`y${y}-sem`} className="px-2 py-2 text-center">
-                    Y{y}_SEM
+                    {periodLabel(`Y${y}_SEM`)}
                   </th>,
                   <th key={`y${y}-sum`} className="px-2 py-2 text-center">
-                    Y{y}_SUM
+                    {periodLabel(`Y${y}_SUM`)}
                   </th>,
                 ])}
               </tr>
@@ -585,9 +586,9 @@ export function RuleMatrixPage({
                   })
                 }
               >
-                <option value="ELIGIBLE">ELIGIBLE</option>
-                <option value="NOT_ELIGIBLE">NOT_ELIGIBLE</option>
-                <option value="REVIEW_REQUIRED">REVIEW_REQUIRED</option>
+                <option value="ELIGIBLE">Uygun</option>
+                <option value="NOT_ELIGIBLE">Uygun değil</option>
+                <option value="REVIEW_REQUIRED">Komisyon incelemesi</option>
               </Select>
             </div>
             <div>
