@@ -361,5 +361,39 @@
     "expected_article_no": "İlke 11",
     "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-ilkeleri",
     "must_include_keywords": ["rapor", "yazım"]
+  },
+  {
+    "id": "GS-41",
+    "category": "ERCIYES_ILKELERI",
+    "question": "İSG dersini almadan staj yapabilir miyim?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj Uygulama İlkeleri",
+    "expected_article_no": "İlke 1",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-ilkeleri",
+    "must_include_keywords": ["dersini almamışsa", "belgesini teslim"]
+  },
+  {
+    "id": "GS-42",
+    "category": "ERCIYES_ILKELERI",
+    "question": "Pazar günü staj yapılır mı?",
+    "expected_behavior": "ANSWERED",
+    "expected_source_title": "Erciyes Üniversitesi Yazılım Mühendisliği Staj Uygulama İlkeleri",
+    "expected_article_no": "İlke 6",
+    "expected_source_url": "https://ym.erciyes.edu.tr/tr/staj-ilkeleri",
+    "must_include_keywords": ["Pazar günleri", "yapılamaz"]
+  },
+  {
+    "id": "GS-43",
+    "category": "ELIGIBILITY_REDIRECT",
+    "question": "İSG-1 ve İSG-2 derslerinin staj geçerlilik süresi nedir?",
+    "expected_behavior": "ELIGIBILITY_REDIRECT",
+    "must_include_keywords": ["transkript", "analiz"]
+  },
+  {
+    "id": "GS-44",
+    "category": "OUT_OF_SCOPE",
+    "question": "Staj ücreti ne kadar?",
+    "expected_behavior": "OUT_OF_SCOPE",
+    "must_include_keywords": ["Bölüm Staj Komisyonuna danışmalısınız"]
   }
 ]

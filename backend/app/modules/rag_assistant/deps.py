@@ -10,19 +10,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 # In isolated RAG tests or pre-merge branch checks, FastAPI dependency_overrides can inject
 # test DB sessions / admin users without duplicating an auth implementation.
 try:
-    from app.core.database import get_db as _core_get_db  # type: ignore[import-not-found]
+    from app.core.database import get_db as _core_get_db
 except ImportError:
-    _core_get_db = None
+    _core_get_db = None  # type: ignore[assignment]
 
 try:
-    from app.modules.admin_auth.dependencies import get_current_admin as _core_get_current_admin  # type: ignore[import-not-found]
+    from app.modules.admin_auth.dependencies import get_current_admin as _core_get_current_admin
 except ImportError:
-    _core_get_current_admin = None
+    _core_get_current_admin = None  # type: ignore[assignment]
 
 try:
-    from app.modules.admin_auth.audit import write_audit_log as _core_write_audit_log  # type: ignore[import-not-found]
+    from app.modules.admin_auth.audit import write_audit_log as _core_write_audit_log
 except ImportError:
-    _core_write_audit_log = None
+    _core_write_audit_log = None  # type: ignore[assignment]
 
 
 async def get_rag_db() -> AsyncGenerator[AsyncSession, None]:

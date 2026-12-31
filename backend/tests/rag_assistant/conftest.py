@@ -6,7 +6,6 @@ from collections.abc import AsyncGenerator
 from datetime import datetime
 from pathlib import Path
 
-import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -18,11 +17,11 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from app.core.db_models import Base as CoreBase  # noqa: E402
+from app.modules.rag_assistant.chunking import compute_sha256  # noqa: E402
 from app.modules.rag_assistant.deps import get_current_admin_identity, get_rag_db  # noqa: E402
 from app.modules.rag_assistant.models import RagBase, RagReindexJob, RagSource  # noqa: E402
 from app.modules.rag_assistant.reindex_worker import RagReindexWorker  # noqa: E402
 from app.modules.rag_assistant.router import router as rag_router  # noqa: E402
-from app.modules.rag_assistant.chunking import compute_sha256  # noqa: E402
 
 
 @pytest_asyncio.fixture
